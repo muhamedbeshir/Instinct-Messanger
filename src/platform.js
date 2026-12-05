@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './config.js';
 import { currentTenantId, tenantDir } from './tenancy.js';
+import { DEFAULT_GRAPH_VERSION } from './channels/graph.js';
 import { parseJSON, deepMerge, clone, isPlainObject, now } from './util.js';
 
 /**
@@ -70,8 +71,8 @@ export const pq = {
 /* ---------------- إعدادات المنصة (للسوبر أدمن فقط) ---------------- */
 export const PLATFORM_DEFAULTS = {
   brand: { name: 'Instinct Messenger' },
-  ai: { provider: 'auto', model: 'claude-sonnet-5-5', api_key: '', max_tokens: 1024, timeout_ms: 45000, allow_mock: false },
-  meta: { app_id: '', app_secret: '', verify_code: '', config_id_whatsapp: '', config_id_messenger: '', graph_version: 'v21.0' },
+  ai: { provider: 'auto', model: 'claude-sonnet-5-5', models: {}, api_key: '', gemini_api_key: '', commandcode_api_key: '', opencode_api_key: '', opencodego_api_key: '', max_tokens: 1024, timeout_ms: 45000, allow_mock: false },
+  meta: { app_id: '', app_secret: '', verify_code: '', config_id_whatsapp: '', config_id_messenger: '', graph_version: DEFAULT_GRAPH_VERSION },
   signup: { open: true, default_plan: 'trial' },
   public_url: '',
   support: { email: '', whatsapp: '' },

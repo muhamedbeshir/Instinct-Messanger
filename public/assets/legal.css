@@ -1,0 +1,11 @@
+/* صفحتي الخصوصية وحذف البيانات: نص للقراءة بنفس خطوط وألوان الموقع. */
+body{margin:0;background:#fff;color:#111;font:400 17px/1.75 "Mona Sans","IBM Plex Sans Arabic",system-ui,Tahoma,sans-serif;padding:12px}
+main{max-width:68ch;margin:0 auto;padding:40px 12px 64px}
+h1{font-size:clamp(30px,22px + 2vw,44px);line-height:1.25;font-weight:600;margin:0 0 16px;text-wrap:balance}
+h2{font-size:21px;line-height:1.5;font-weight:600;margin:40px 0 8px}
+p,ul,ol{margin:0 0 14px}
+li{margin-bottom:8px}
+a{color:#1a4be0;text-underline-offset:4px;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #1a4be0;outline-offset:3px}
+[dir="rtl"]{background:#f4f4f4;border-radius:16px;margin-top:56px;padding:8px 24px 16px}
+[dir="rtl"] h2{margin-top:20px}

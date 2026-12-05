@@ -3,8 +3,11 @@ import { getConversation, saveConversation, botIsPausedFor, listMessages } from 
 import { buildSystem } from './prompt.js';
 import { toolDefinitions, executeTool } from './tools.js';
 import { runAnthropic } from './anthropic.js';
+import { runOpenAI } from './openai.js';
+import { endpoint, providerHeaders, sessionId } from './providers.js';
 import { aiConfig } from './config.js';
 import { tenantInfo, aiQuota, track } from '../platform.js';
+import { currentTenantId } from '../tenancy.js';
 import { runMock } from './mock.js';
 import { deliver, typing } from '../channels/index.js';
 import { markUsed } from '../knowledge.js';
@@ -42,7 +45,7 @@ async function buildMessages(conv, pending) {
     if (m.direction === 'in') {
       const blocks = [];
       const hasImg = (m.attachments || []).some((a) => a.type === 'image');
-      if (hasImg && pendingIds.has(m.id) && aiConfig().understand_images && providerName() === 'anthropic') {
+      if (hasImg && pendingIds.has(m.id) && aiConfig().understand_images && providerName() !== 'mock') {
         for (const a of m.attachments.filter((x) => x.type === 'image')) {
           const img = a.local ? await loadImageBase64({ local: a.local }) : (a.url ? await loadImageBase64(a.url) : null);
           if (img) blocks.push({ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } });
@@ -109,7 +112,7 @@ export async function respond(convId) {
     return;
   }
   const cfg = aiConfig();
-  if (cfg.provider === 'mock' && !cfg.allow_mock) throw new Error('الذكاء الاصطناعي غير مضبوط على المنصة (مفتاح Claude ناقص)');
+  if (cfg.provider === 'mock' && !cfg.allow_mock) throw new Error('الذكاء الاصطناعي غير مضبوط على المنصة (مفتاح الـ API ناقص)');
 
   typing(convId).catch(() => {});
   const { stable, dynamic, knowledgeIds, mode } = buildSystem(conv, text);
@@ -128,9 +131,9 @@ export async function respond(convId) {
   };
 
   const provider = providerName();
-  const run = provider === 'anthropic'
-    ? runAnthropic({ system: { stable, dynamic }, messages, tools, executeTool: exec, maxRounds: getSetting('bot.max_tool_rounds', 8) })
-    : runMock({ messages, executeTool: exec, ctx });
+  const run = provider === 'mock'
+    ? runMock({ messages, executeTool: exec, ctx })
+    : runModel(cfg, sessionId(currentTenantId(), convId), { system: { stable, dynamic }, messages, tools, executeTool: exec, maxRounds: getSetting('bot.max_tool_rounds', 8) });
   const result = await withTimeout(run, cfg.timeout_ms * 3, 'AI reply');
 
   // لو الموظف أو الإعدادات وقفوا البوت أثناء التفكير، منبعتش
@@ -146,6 +149,12 @@ export async function respond(convId) {
   // لو العميل كتب حاجة تانية وإحنا بنرد، نكمّل
   const more = q.get(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND direction='in' AND id>?`, convId, maxId).n;
   if (more) enqueue({ kind: 'reply', conversationId: convId, delayMs: 300 });
+}
+
+function runModel({ provider, model }, session, args) {
+  const { protocol, baseURL } = endpoint(provider, model);
+  if (protocol === 'openai') return runOpenAI({ ...args, session });
+  return runAnthropic({ ...args, baseURL, headers: baseURL ? providerHeaders(provider, session) : undefined });
 }
 
 /** لو الرد فشل كل المحاولات: اعتذار + تحويل لإنسان */

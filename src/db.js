@@ -183,7 +183,26 @@ CREATE TABLE IF NOT EXISTS logs (
   level TEXT, scope TEXT, message TEXT, extra TEXT, created_at INTEGER
 );
 
+-- إعادة المراسلة: رسالة واحدة من صاحب المتجر لكل اللي لسه جوه مدة ميتا (شوف campaigns.js)
+CREATE TABLE IF NOT EXISTS campaigns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  only_no_orders INTEGER DEFAULT 0,
+  total INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
 `;
+
+/* أعمدة اتضافت بعد أول إصدار: CREATE TABLE IF NOT EXISTS مبيعدلش جدول موجود */
+const NEW_COLUMNS = [
+  ['products', 'image_options', "TEXT DEFAULT '{}'"], // { رابط الصورة: اللون/الاختيار اللي بتوضحه }
+];
+function addMissingColumns(d) {
+  for (const [table, column, type] of NEW_COLUMNS) {
+    if (!d.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
 
 const dbs = new Map();
 export function openTenantDb(id) {
@@ -194,6 +213,7 @@ export function openTenantDb(id) {
   d = new DatabaseSync(path.join(tenantDir(id), 'app.db'));
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   d.exec(SCHEMA);
+  addMissingColumns(d);
   dbs.set(id, d);
   runInTenant(id, seedDefaults);
   return d;
@@ -287,7 +307,7 @@ export function seedDefaults() {
 /* ---------------- مساعدات صفوف ---------------- */
 export const JSON_COLS = {
   categories: ['required_fields'],
-  products: ['images', 'attributes'],
+  products: ['images', 'attributes', 'image_options'],
   sources: ['mapping'],
   conversations: ['cart', 'customer', 'discount', 'state'],
   messages: ['attachments', 'meta'],

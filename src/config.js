@@ -8,6 +8,8 @@ export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'da
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const PORT = Number(process.env.PORT || 3000);
+// فاضي = كل العناوين. ورا nginx على نفس السيرفر حط 127.0.0.1 عشان البورت ما يتفتحش من بره
+export const HOST = process.env.HOST || undefined;
 export const ENV_SUPERADMIN_EMAIL = process.env.SUPERADMIN_EMAIL || '';
 export const ENV_SUPERADMIN_PASSWORD = process.env.SUPERADMIN_PASSWORD || '';
 export const IS_PROD = process.env.NODE_ENV === 'production';

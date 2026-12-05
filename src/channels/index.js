@@ -1,7 +1,7 @@
-import { addMessage, getConversation } from '../conversations.js';
+import { addMessage, getConversation, saveConversation } from '../conversations.js';
 import { q, getSetting } from '../db.js';
 import { enqueue } from '../queue.js';
-import { absoluteUrl } from '../images.js';
+import { absoluteUrl, localMedia } from '../images.js';
 import { emit } from '../events.js';
 import * as meta from './meta.js';
 import * as logger from '../logger.js';
@@ -28,8 +28,24 @@ export function plainText(s) {
 
 async function transmit(conv, msg) {
   if (conv.channel === 'simulator') return null;
-  if (msg.attachments?.[0]?.type === 'image') return meta.sendImage(conv, absoluteUrl(msg.attachments[0].url), msg.text);
-  return meta.sendText(conv, msg.text);
+  if (msg.attachments?.[0]?.type === 'image') {
+    const { url } = msg.attachments[0];
+    // ماسنجر: صورنا المرفوعة بتتبعت كملف، عشان الإرسال ما يقعش لو ميتا ما قدرتش تنزّلها من رابطنا ("Upload failed")
+    const file = conv.channel === 'messenger' ? localMedia(url) : null;
+    return meta.sendImage(conv, file ? { file } : { url: absoluteUrl(url) }, msg.text);
+  }
+  // رسالة الحملة إحنا اللي بادئينها: ماسنجر ليه نوع مختلف عن الرد (إنستجرام زي ما هو)
+  const proactive = conv.channel === 'messenger' && msg.meta?.campaign;
+  return meta.sendText(conv, msg.text, proactive ? { messagingType: 'UPDATE' } : undefined);
+}
+
+/** صورة فشل إرسالها نهائيًا ما تتحسبش "اتبعتت"، عشان البوت يقدر يبعتها تاني لما العميل يطلبها */
+export function forgetFailedImage(messageId) {
+  const row = q.get('SELECT conversation_id, attachments FROM messages WHERE id=?', messageId);
+  const url = row && JSON.parse(row.attachments || '[]').find((a) => a.type === 'image')?.url;
+  if (!url) return;
+  const { state } = getConversation(row.conversation_id);
+  saveConversation(row.conversation_id, { state: { ...state, sent_images: (state?.sent_images || []).filter((k) => !k.endsWith(`|${url}`)) } });
 }
 
 async function sendOne(conv, { text = '', attachments = [], sender, metaInfo }) {
@@ -63,7 +79,7 @@ export async function retrySend({ message_id }) {
   const row = q.get('SELECT * FROM messages WHERE id=?', message_id);
   if (!row || row.status === 'sent') return;
   const conv = getConversation(row.conversation_id);
-  const msg = { ...row, attachments: JSON.parse(row.attachments || '[]') };
+  const msg = { ...row, attachments: JSON.parse(row.attachments || '[]'), meta: JSON.parse(row.meta || '{}') };
   const externalId = await transmit(conv, msg);
   q.run(`UPDATE messages SET status='sent', external_id=COALESCE(?, external_id) WHERE id=?`, externalId, row.id);
 }

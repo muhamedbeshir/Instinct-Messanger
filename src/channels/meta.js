@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { getSetting } from '../db.js';
-import { addMessage, findOrCreateConversation, getConversation, saveConversation, botIsPausedFor } from '../conversations.js';
+import { addMessage, findOrCreateConversation, getConversation, saveConversation, botIsPausedFor, deleteUnsentMessage } from '../conversations.js';
 import { enqueueReply } from '../queue.js';
 import { q } from '../db.js';
 import { now } from '../util.js';
@@ -9,8 +10,8 @@ import { emit } from '../events.js';
 import * as logger from '../logger.js';
 import { track } from '../platform.js';
 
-import { graphUrl } from './graph.js';
-const graph = (p) => graphUrl(p, getSetting('channels.graph_version', 'v21.0'));
+import { graphUrl, DEFAULT_GRAPH_VERSION } from './graph.js';
+const graph = (p) => graphUrl(p, getSetting('channels.graph_version', DEFAULT_GRAPH_VERSION));
 
 /* ---------------- إرسال ---------------- */
 function tokenFor(channel) {
@@ -21,13 +22,15 @@ function tokenFor(channel) {
 }
 
 async function call(url, token, body) {
-  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const form = body instanceof FormData; // رفع ملف: fetch بيحط نوع المحتوى بنفسه
+  const res = await fetch(url, { method: 'POST', headers: { ...(form ? {} : { 'content-type': 'application/json' }), authorization: `Bearer ${token}` }, body: form ? body : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Meta API ${res.status}: ${data?.error?.message || JSON.stringify(data).slice(0, 200)}`);
   return data;
 }
 
-export async function sendText(conv, text) {
+/** `messagingType` (ماسنجر): RESPONSE للرد على العميل، UPDATE لرسالة إحنا اللي بادئينها (إعادة المراسلة) */
+export async function sendText(conv, text, { messagingType = 'RESPONSE' } = {}) {
   const token = tokenFor(conv.channel);
   if (!token) throw new Error(`قناة ${conv.channel} مش متوصلة (مفيش Access Token)`);
   if (conv.channel === 'whatsapp') {
@@ -35,11 +38,12 @@ export async function sendText(conv, text) {
     const d = await call(graph(`/${id}/messages`), token, { messaging_product: 'whatsapp', to: conv.external_id, type: 'text', text: { body: text, preview_url: true } });
     return d.messages?.[0]?.id || null;
   }
-  const d = await call(graph('/me/messages'), token, { recipient: { id: conv.external_id }, messaging_type: 'RESPONSE', message: { text } });
+  const d = await call(graph('/me/messages'), token, { recipient: { id: conv.external_id }, messaging_type: messagingType, message: { text } });
   return d.message_id || null;
 }
 
-export async function sendImage(conv, url, caption = '') {
+/** `file` (ماسنجر بس): الصورة بتترفع لميتا مع الرسالة بدل ما ميتا تنزّلها من `url` */
+export async function sendImage(conv, { url, file }, caption = '') {
   const token = tokenFor(conv.channel);
   if (!token) throw new Error(`قناة ${conv.channel} مش متوصلة`);
   if (conv.channel === 'whatsapp') {
@@ -47,7 +51,14 @@ export async function sendImage(conv, url, caption = '') {
     const d = await call(graph(`/${id}/messages`), token, { messaging_product: 'whatsapp', to: conv.external_id, type: 'image', image: { link: url, caption: caption || undefined } });
     return d.messages?.[0]?.id || null;
   }
-  const d = await call(graph('/me/messages'), token, { recipient: { id: conv.external_id }, messaging_type: 'RESPONSE', message: { attachment: { type: 'image', payload: { url, is_reusable: true } } } });
+  const body = { recipient: { id: conv.external_id }, messaging_type: 'RESPONSE', message: { attachment: { type: 'image', payload: file ? { is_reusable: true } : { url, is_reusable: true } } } };
+  let payload = body;
+  if (file) {
+    payload = new FormData();
+    for (const [k, v] of Object.entries(body)) payload.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+    payload.set('filedata', new Blob([fs.readFileSync(file.path)], { type: file.type }), file.name);
+  }
+  const d = await call(graph('/me/messages'), token, payload);
   return d.message_id || null;
 }
 
@@ -118,6 +129,7 @@ async function handleMessagingEvents(channel, events) {
     if (!m) continue; // delivery/read/postback...
     const userId = m.is_echo ? ev.recipient?.id : ev.sender?.id;
     if (!userId) continue;
+    if (m.is_deleted) { deleteUnsentMessage(channel, userId, m.mid); continue; }
     let text = m.text || '';
     const atts = [];
     for (const a of m.attachments || []) {

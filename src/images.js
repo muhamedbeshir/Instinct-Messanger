@@ -33,6 +33,14 @@ export function normalizeImageUrl(u) {
   return m ? `https://drive.google.com/uc?export=view&id=${m[1]}` : s;
 }
 
+/** ملف صورة مرفوعة عندنا (`/media/<العميل الحالي>/<ملف>`) أو null لو رابط خارجي أو مش موجود */
+export function localMedia(u) {
+  const m = String(u || '').match(/^\/media\/(\d+)\/([^/?#]+)$/);
+  if (!m || Number(m[1]) !== currentTenantId()) return null;
+  const file = path.join(uploadDir(), path.basename(m[2]));
+  return fs.existsSync(file) ? { path: file, name: path.basename(file), type: mimeFromName(file) } : null;
+}
+
 /** رابط عام مطلق لصورة (Meta بتحتاج رابط عام عشان تبعت الصورة) */
 export function absoluteUrl(u) {
   if (/^https?:\/\//i.test(u)) return u;

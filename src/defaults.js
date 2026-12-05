@@ -1,3 +1,4 @@
+import { DEFAULT_GRAPH_VERSION } from './channels/graph.js';
 /**
  * كل القيم هنا "ديفولت" بس. أي حاجة منها بتتغير من لوحة التحكم > الإعدادات
  * ومحدش بيتعدّل في الكود.
@@ -93,7 +94,7 @@ export const DEFAULT_SETTINGS = {
   },
   channels: {
     public_base_url: '',
-    graph_version: 'v21.0',
+    graph_version: DEFAULT_GRAPH_VERSION,
     verify_code: '',
     app_secret: '',
     messenger: { enabled: false, page_access_token: '' },

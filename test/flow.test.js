@@ -102,6 +102,17 @@ test('الأوردر ما يتحفظش بدون ملخص معروض (حماية)
   assert.match(r.error, /order_summary/);
 });
 
+test('بيانات العميل بتتحفظ لو الموديل بعت اسم الحقل بالعربي بدل المفتاح', async () => {
+  const { saveCustomerFields } = await import('../src/cart.js');
+  const conv = findOrCreateConversation('simulator', 't-labels', '');
+  const r = saveCustomerFields(conv.id, { 'الاسم': 'عميل تجربة', 'رقم الموبايل': '01112345678', 'المحافظه': 'القاهرة', 'العنوان': 'عنوان تجريبي طويل' });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.saved, ['name', 'phone', 'governorate', 'address']);
+  assert.deepEqual(r.missing, []);
+  assert.equal(getConversation(conv.id).customer.phone, '01112345678');
+  assert.ok(saveCustomerFields(conv.id, { 'حقل غريب': 'x' }).errors[0].valid_fields.includes('name'));
+});
+
 test('المخزون مش بيسمح بكمية أكتر من المتاح', async () => {
   const { cartAdd } = await import('../src/cart.js');
   const conv = findOrCreateConversation('simulator', 't3', '');
@@ -135,4 +146,49 @@ test('التعلم: إجابتك على سؤال معلّق تتحول لمعر�
   learn('سؤال تاني عن الغسيل', 'غسيل على 30 درجة');
   assert.equal(searchKnowledge('الغسيل').length, 0); // لسه pending لحد ما توافق
   assert.equal(q.get(`SELECT COUNT(*) AS n FROM knowledge WHERE status='pending'`).n, 1);
+});
+
+test('صور الألوان: البوت يبعت صورة اللون المطلوب بس', async () => {
+  const { saveProduct, getProduct, publicProduct } = await import('../src/catalog.js');
+  const { executeTool } = await import('../src/ai/tools.js');
+  const p = saveProduct({ name: 'تيشرت ألوان', price: 200, attributes: { 'اللون': 'أسود، أبيض، أحمر' },
+    images: ['/media/1/b1.png', '/media/1/b2.png', '/media/1/w1.png', '/media/1/x.png'],
+    image_options: { '/media/1/b1.png': 'أسود', '/media/1/b2.png': 'أسود', '/media/1/w1.png': 'أبيض', '/media/1/gone.png': 'أحمر' } });
+  assert.deepEqual(Object.keys(p.image_options), ['/media/1/b1.png', '/media/1/b2.png', '/media/1/w1.png']); // علامة صورة مش موجودة بتتشال
+  assert.deepEqual(publicProduct(p).photos_for, ['أسود', 'أبيض']);
+  // تعديل جزئي (زي PUT) ما يمسحش العلامات
+  assert.equal(Object.keys(saveProduct({ ...getProduct(p.id), price: 210 }, p.id).image_options).length, 3);
+
+  const mode = q.get('SELECT * FROM modes ORDER BY id LIMIT 1');
+  const send = async (session, input) => {
+    const conv = findOrCreateConversation('simulator', session, '');
+    const ctx = { convId: conv.id, channel: 'simulator', mode, outbox: [], conv };
+    const out = await executeTool('send_product_images', { product_id: p.id, ...input }, ctx);
+    return { out, ctx, urls: ctx.outbox.map((i) => i.url), captions: ctx.outbox.map((i) => i.caption) };
+  };
+  const white = await send('c1', { option: 'الابيض' }); // من غير همزة وبـ "ال"
+  assert.deepEqual(white.urls, ['/media/1/w1.png']);
+  assert.deepEqual(white.captions, ['تيشرت ألوان - أبيض']);
+  const black = await send('c2', { option: 'اسود' });
+  assert.deepEqual(black.urls, ['/media/1/b1.png', '/media/1/b2.png']);
+  assert.deepEqual(black.captions, ['تيشرت ألوان - أسود', '']);
+  const red = await send('c3', { option: 'أحمر' }); // لون من غير صورة: ما يبعتش لون تاني مكانه
+  assert.deepEqual(red.urls, []);
+  assert.deepEqual(red.out.photos_for, ['أسود', 'أبيض']);
+  const all = await send('c4', { count: 2 }); // من غير لون: صورة من كل لون
+  assert.deepEqual(all.urls, ['/media/1/b1.png', '/media/1/w1.png']);
+  // نفس الطلب في نفس الرد ما يكررش الصور
+  await executeTool('send_product_images', { product_id: p.id, count: 2 }, all.ctx);
+  assert.equal(all.ctx.outbox.length, 2);
+});
+
+test('قاعدة عميل قديمة بيتضاف لها عمود صور الألوان', async () => {
+  const { openTenantDb, closeTenantDb } = await import('../src/db.js');
+  const columns = (d) => d.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  openTenantDb(77).exec("INSERT INTO products(name) VALUES('قديم'); ALTER TABLE products DROP COLUMN image_options");
+  closeTenantDb(77);
+  const d = openTenantDb(77);
+  assert.ok(columns(d).includes('image_options'));
+  assert.equal(d.prepare('SELECT image_options FROM products').get().image_options, '{}');
+  closeTenantDb(77);
 });

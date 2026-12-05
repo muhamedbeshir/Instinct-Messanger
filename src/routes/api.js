@@ -12,11 +12,12 @@ import { bus, emit } from '../events.js';
 import { isPlainObject, now, parseJSON } from '../util.js';
 import { listCategories, getProduct, saveProduct, invalidateProducts } from '../catalog.js';
 import { parseBuffer, loadSource, autoMapping, syncSource } from '../importer.js';
-import { listConversations, getConversation, saveConversation, listMessages, addMessage, findOrCreateConversation, botIsPausedFor } from '../conversations.js';
+import { listConversations, getConversation, saveConversation, listMessages, addMessage, findOrCreateConversation, botIsPausedFor, deleteConversation } from '../conversations.js';
 import { enqueueReply, queueStats, enqueue } from '../queue.js';
 import { listOrders, getOrder, updateOrder, ordersToCsv, ordersToXlsx } from '../orders.js';
 import { learn, addKnowledge } from '../knowledge.js';
 import { deliver } from '../channels/index.js';
+import { audience, createCampaign, listCampaigns, MAX_TEXT } from '../campaigns.js';
 import { testChannel } from '../channels/meta.js';
 import * as connect from '../channels/connect.js';
 import { buildSystem } from '../ai/prompt.js';
@@ -246,7 +247,16 @@ api.post('/conversations/:id/save-knowledge', (req, res) => {
   if (!question || !answer) return res.status(400).json({ error: 'السؤال والإجابة مطلوبين' });
   res.json({ id: addKnowledge({ question, answer, status: 'approved', source: 'learned' }) });
 });
-api.delete('/conversations/:id', (req, res) => { q.run('DELETE FROM conversations WHERE id=?', req.params.id); res.json({ ok: true }); });
+api.delete('/conversations/:id', (req, res) => { deleteConversation(Number(req.params.id)); res.json({ ok: true }); });
+
+/* ---------------- إعادة المراسلة (للمالك: بتبعت لعملاء كتير مرة واحدة) ---------------- */
+const ownerOnly = (req, res, next) => (req.auth.role === 'owner' ? next() : res.status(403).json({ error: 'الصلاحية دي للمالك فقط' }));
+api.get('/campaigns', ownerOnly, (req, res) => res.json({
+  audience: audience(), audience_no_orders: audience({ onlyNoOrders: true }), max_text: MAX_TEXT, campaigns: listCampaigns(),
+}));
+api.post('/campaigns', ownerOnly, (req, res) => {
+  try { res.json(createCampaign({ text: req.body?.text, onlyNoOrders: req.body?.only_no_orders === true })); } catch (e) { res.status(400).json({ error: e.message }); }
+});
 
 /* ---------------- تجربة البوت (المحاكي) ---------------- */
 api.post('/sim/message', (req, res) => {
@@ -271,7 +281,7 @@ api.post('/sim/upload', rawBody, (req, res) => {
 api.post('/sim/reset', (req, res) => {
   const session = String(req.body.session || 'default').replace(/[^\w-]/g, '');
   const c = q.get(`SELECT id FROM conversations WHERE channel='simulator' AND external_id=?`, session);
-  if (c) q.run('DELETE FROM conversations WHERE id=?', c.id);
+  if (c) deleteConversation(c.id);
   res.json({ ok: true });
 });
 api.get('/prompt-preview', (req, res) => {
@@ -343,12 +353,13 @@ api.get('/channels/info', (req, res) => {
   const base = String(ps.public_url || getSetting('channels.public_base_url') || '').replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
   res.json({ webhook_url: `${base}/webhooks/meta/${req.tenant.slug}`, verify_code: getSetting('channels.verify_code'), base_is_public: Boolean(ps.public_url || getSetting('channels.public_base_url')), platform_manages_url: Boolean(ps.public_url) });
 });
-/* ربط القنوات بزرار (Embedded Signup): التوكنات بتفضل على السيرفر */
+/* ربط القنوات بزرار: التوكنات المحفوظة (الطويلة وتوكنات الصفحات) بتفضل على السيرفر */
 api.get('/connect/info', (req, res) => res.json(connect.connectInfo()));
 const wrap = (fn) => async (req, res) => { try { res.json(await fn(req)); } catch (e) { res.status(400).json({ error: e.message }); } };
-api.post('/connect/pages', wrap((req) => connect.pagesFromCode(String(req.body?.code || ''))));
+api.post('/connect/pages', wrap((req) => connect.pagesFromLogin(String(req.body?.access_token || ''))));
 api.post('/connect/page', wrap((req) => connect.connectPage({ ticket: req.body?.ticket, page_id: req.body?.page_id, with_instagram: req.body?.with_instagram !== false })));
 api.post('/connect/whatsapp', wrap((req) => connect.connectWhatsapp(req.body || {})));
+api.post('/connect/whatsapp/register', wrap((req) => connect.registerWhatsapp(req.body || {})));
 api.post('/connect/disconnect', wrap((req) => { connect.disconnect(String(req.body?.channel || '')); return { ok: true }; }));
 
 api.post('/channels/:name/test', async (req, res) => res.json(await testChannel(req.params.name)));

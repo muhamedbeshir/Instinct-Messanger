@@ -46,7 +46,16 @@ function allActiveProducts() {
 
 export function inStock(p, qty = 1) { return p.stock === null || p.stock === undefined || p.stock >= qty; }
 
+/** مقارنة الألوان/الاختيارات: "الأسود" = "اسود" */
+export const optionKey = (v) => normalizeAr(v).replace(/^ال(?=.{2})/, '');
+
+/** الاختيارات (ألوان مثلًا) اللي ليها صور مخصوصة */
+export function photoOptions(p) {
+  return [...new Set((p.images || []).map((u) => p.image_options?.[u]).filter(Boolean))];
+}
+
 export function publicProduct(p) {
+  const photosFor = photoOptions(p);
   return {
     id: p.id, sku: p.sku || undefined, name: p.name, category: p.category_name || undefined,
     price: p.price, compare_price: p.compare_price || undefined,
@@ -54,6 +63,7 @@ export function publicProduct(p) {
     description: p.description || undefined,
     attributes: Object.keys(p.attributes || {}).length ? p.attributes : undefined,
     images_count: (p.images || []).length,
+    photos_for: photosFor.length ? photosFor : undefined,
     notes_for_bot: p.notes || undefined,
   };
 }
@@ -96,6 +106,9 @@ export function saveProduct(input, id = null) {
   if (!id && productLimitLeft() <= 0) throw new Error('وصلت للحد الأقصى من المنتجات في باقتك. رقّي الباقة لإضافة المزيد.');
   const images = Array.isArray(input.images) ? input.images.filter(Boolean) : [];
   const attributes = input.attributes && typeof input.attributes === 'object' ? input.attributes : {};
+  const tags = input.image_options && typeof input.image_options === 'object' ? input.image_options : {};
+  // نحتفظ بس بعلامات الصور الموجودة فعلًا على المنتج
+  const imageOptions = Object.fromEntries(images.map((u) => [u, String(tags[u] ?? '').trim()]).filter(([, v]) => v));
   const stock = input.stock === '' || input.stock === null || input.stock === undefined ? null : Number(input.stock);
   const compare = input.compare_price === '' || input.compare_price == null ? null : Number(input.compare_price);
   const vals = [input.sku || '', input.category_id || null, String(input.name || '').trim(), input.description || '', Number(input.price) || 0,
@@ -107,6 +120,7 @@ export function saveProduct(input, id = null) {
     const r = q.run(`INSERT INTO products(sku,category_id,name,description,price,compare_price,stock,images,attributes,notes,active,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, ...vals);
     id = Number(r.lastInsertRowid);
   }
+  q.run('UPDATE products SET image_options=? WHERE id=?', JSON.stringify(imageOptions), id);
   invalidateProducts();
   return getProduct(id);
 }

@@ -1,6 +1,7 @@
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import express from 'express';
-import { ROOT, PORT, DATA_DIR } from './config.js';
+import { ROOT, PORT, HOST, DATA_DIR } from './config.js';
 import { tenantDir, runInTenant } from './tenancy.js';
 import { q, getSetting } from './db.js';
 import * as logger from './logger.js';
@@ -11,8 +12,10 @@ import { api } from './routes/api.js';
 import { registerHandler, startWorker, queueStats } from './queue.js';
 import { respond, replyFailed } from './ai/agent.js';
 import { platformAiStatus } from './ai/config.js';
-import { retrySend, deliver } from './channels/index.js';
+import { retrySend, deliver, forgetFailedImage } from './channels/index.js';
+import { sendCampaignMessage, isCampaignMessage } from './campaigns.js';
 import { handleWebhook, verifySignature, verifyChallenge } from './channels/meta.js';
+import { startTokenScheduler } from './channels/connect.js';
 import { notifyOrder, exportOrder, alertOwner } from './notify.js';
 import { startSourceScheduler } from './importer.js';
 import { getOrder } from './orders.js';
@@ -98,7 +101,12 @@ export async function routeCentralWebhook(body) {
 
 export function registerJobs() {
   registerHandler('reply', (_p, job) => respond(job.conversation_id), { onFail: replyFailed, timeoutMs: 180000 });
-  registerHandler('send', (p) => retrySend(p), { onFail: (p) => { logger.error('send', `إرسال الرسالة ${p.message_id} فشل نهائيًا`); alertOwner(`⚠️ رسالة ما اتبعتش للعميل (id ${p.message_id}). راجع صفحة الحالة.`); } });
+  registerHandler('send', (p) => retrySend(p), { onFail: (p) => {
+    forgetFailedImage(p.message_id); logger.error('send', `إرسال الرسالة ${p.message_id} فشل نهائيًا`);
+    // رسايل إعادة المراسلة ليها عدّاد "ما اتبعتش" في صفحتها: تنبيه لكل عميل هيبقى سيل رسايل على صاحب المتجر
+    if (!isCampaignMessage(p.message_id)) alertOwner(`⚠️ رسالة ما اتبعتش للعميل (id ${p.message_id}). راجع صفحة الحالة.`);
+  } });
+  registerHandler('campaign', (p, job) => sendCampaignMessage(p, job));
   registerHandler('order_notify', (p) => notifyOrder(p));
   registerHandler('order_export', (p) => exportOrder(p), { onFail: (p) => alertOwner(`⚠️ تعذّر إرسال الأوردر ${getOrder(p.order_id)?.number} للـ webhook/الشيت. تقدر تعيد المحاولة من صفحة الطلبات.`) });
   registerHandler('alert_owner', (p) => alertOwner(p.text));
@@ -109,15 +117,19 @@ export function registerJobs() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL مهم على ويندوز: process.argv[1] بيبقى D:\... ومقارنة النص المباشرة مبتتحققش.
+// pm2 بيحمّل الملف بـ import من ملف بتاعه، فـ argv[1] مش بيبقى server.js ومسار الملف بيبقى في pm_exec_path
+const entry = process.env.pm_exec_path || process.argv[1];
+if (entry && import.meta.url === pathToFileURL(entry).href) {
   auth.ensureSuperadmin((m) => logger.warn('boot', m));
   registerJobs();
   startWorker();
   startSourceScheduler();
-  createApp().listen(PORT, () => {
+  startTokenScheduler();
+  createApp().listen(PORT, HOST, () => {
     logger.info('server', `شغال على http://localhost:${PORT}  (بيانات: ${DATA_DIR})`);
     const ai = platformAiStatus();
-    if (ai.provider === 'mock') logger.warn('server', 'مفيش مفتاح Claude على المنصة: الوضع التجريبي فقط. ضيف المفتاح من /admin ← إعدادات المنصة.');
+    if (ai.provider === 'mock') logger.warn('server', 'مفيش مفتاح ذكاء اصطناعي على المنصة: الوضع التجريبي فقط. ضيف المفتاح من /admin ← إعدادات المنصة.');
   });
   process.on('unhandledRejection', (e) => logger.error('process', `unhandledRejection: ${e?.message || e}`, e));
 }

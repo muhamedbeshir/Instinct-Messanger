@@ -1,5 +1,5 @@
 import { q, getSetting } from '../db.js';
-import { searchProducts, getProduct, publicProduct } from '../catalog.js';
+import { searchProducts, getProduct, publicProduct, photoOptions, optionKey } from '../catalog.js';
 import { cartAdd, cartUpdate, cartClear, viewCart, saveCustomerFields, orderSummary, createOrder, computeTotals } from '../cart.js';
 import { quote, listRates } from '../shipping.js';
 import { amountFor, findCoupon } from '../discounts.js';
@@ -26,7 +26,7 @@ export function toolDefinitions(mode) {
       input_schema: obj({ question: { type: 'string', description: 'The customer\'s question or issue, self-contained' }, reason: { type: 'string', description: 'unknown_answer | complaint | refund | payment_proof | human_requested | other' }, pause_bot: { type: 'boolean', description: 'true to stop the bot replying until a human takes over' } }, ['question']) },
     { name: 'lookup_order', description: 'Find the status of this customer\'s orders (by order number, or the latest ones of this chat).', input_schema: obj({ order_number: { type: 'string' } }) },
   ];
-  if (mode.send_images) defs.push({ name: 'send_product_images', description: 'Send the product photos to the customer in the chat.', input_schema: obj({ product_id: { type: 'integer' }, count: { type: 'integer', description: 'how many photos, default 1, max 3' } }, ['product_id']) });
+  if (mode.send_images) defs.push({ name: 'send_product_images', description: 'Send the product photos to the customer in the chat. If the customer asks about a specific color/variant, pass it in "option" (use the value from the product\'s photos_for) to send that variant\'s photos.', input_schema: obj({ product_id: { type: 'integer' }, option: { type: 'string', description: 'color/variant whose photos to send, e.g. أسود' }, count: { type: 'integer', description: 'how many photos, max 3. Default 1, or all of the option\'s photos when "option" is given' } }, ['product_id']) });
   if (mode.take_orders) {
     defs.push(
       { name: 'cart_add', description: 'Add a product to the cart. Include the options the customer chose (e.g. {"المقاس":"42","اللون":"أسود"}). If options are missing the tool tells you what to ask.', input_schema: obj({ product_id: { type: 'integer' }, quantity: { type: 'integer' }, options: { type: 'object', additionalProperties: { type: 'string' } } }, ['product_id']) },
@@ -78,16 +78,34 @@ export async function executeTool(name, input, ctx) {
     case 'send_product_images': {
       const p = getProduct(Number(input.product_id));
       if (!p || !p.images?.length) return { error: 'This product has no photos.' };
-      const sent = new Set(ctx.conv.state?.sent_images || []);
-      const n = Math.min(3, Math.max(1, Number(input.count) || 1));
-      const picks = p.images.slice(0, n).map(normalizeImageUrl);
-      const fresh = picks.filter((u) => !sent.has(`${p.id}|${u}`));
-      if (!fresh.length) return { ok: true, note: 'Photos of this product were already sent in this chat.' };
-      try { if (ctx.channel !== 'simulator') fresh.forEach(absoluteUrl); } catch (e) { return { error: e.message }; }
-      for (const u of fresh) ctx.outbox.push({ url: u, caption: fresh.indexOf(u) === 0 ? p.name : '' });
       const conv = getConversation(convId);
-      saveConversation(convId, { state: { ...conv.state, sent_images: [...(conv.state.sent_images || []), ...fresh.map((u) => `${p.id}|${u}`)] } });
-      return { ok: true, queued: fresh.length };
+      const sent = new Set(conv.state?.sent_images || []);
+      const all = p.images.map((raw) => ({ url: normalizeImageUrl(raw), tag: p.image_options?.[raw] || '' }));
+      const wanted = String(input.option || '').trim();
+      const labelled = photoOptions(p);
+      let pool = all; let note;
+      if (wanted && labelled.length) {
+        pool = all.filter((x) => x.tag && optionKey(x.tag) === optionKey(wanted));
+        if (!pool.length) return { error: `No photos for "${wanted}". Do not send another variant as if it were this one.`, photos_for: labelled };
+      } else if (wanted) {
+        note = 'The photos are not labelled by color/variant: do not claim they show the one asked for.';
+      } else if (labelled.length) {
+        // من غير اختيار محدد: صورة من كل لون الأول
+        const firsts = labelled.map((t) => all.find((x) => x.tag === t));
+        pool = [...firsts, ...all.filter((x) => !firsts.includes(x))];
+      }
+      const n = Math.min(3, Math.max(1, Number(input.count) || (wanted && labelled.length ? 3 : 1)));
+      const fresh = pool.slice(0, n).filter((x) => !sent.has(`${p.id}|${x.url}`));
+      if (!fresh.length) return { ok: true, note: 'These photos were already sent in this chat.' };
+      try { if (ctx.channel !== 'simulator') fresh.forEach((x) => absoluteUrl(x.url)); } catch (e) { return { error: e.message }; }
+      // اسم المنتج (ومعاه اللون) على أول صورة من كل لون
+      const captioned = new Set();
+      for (const x of fresh) {
+        ctx.outbox.push({ url: x.url, caption: captioned.has(x.tag) || (!x.tag && captioned.size) ? '' : [p.name, x.tag].filter(Boolean).join(' - ') });
+        captioned.add(x.tag);
+      }
+      saveConversation(convId, { state: { ...conv.state, sent_images: [...sent, ...fresh.map((x) => `${p.id}|${x.url}`)] } });
+      return { ok: true, queued: fresh.length, options: wanted ? undefined : [...new Set(fresh.map((x) => x.tag).filter(Boolean))], note };
     }
     case 'shipping_quote': {
       const r = quote(input.governorate);

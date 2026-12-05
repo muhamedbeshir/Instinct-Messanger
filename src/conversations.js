@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { q, db, hydrate, hydrateAll } from './db.js';
 import { now } from './util.js';
 import { emit } from './events.js';
+import { inboundDir } from './tenancy.js';
 
 export function getConversation(id) { return hydrate('conversations', q.get('SELECT * FROM conversations WHERE id=?', id)); }
 
@@ -41,6 +44,32 @@ export function addMessage(conversationId, { direction, sender, text = '', attac
     if (String(e.message).includes('UNIQUE')) return null;
     throw e;
   }
+}
+
+/** صور العميل المحفوظة على السيرفر بتتمسح مع رسايلها */
+function removeInboundFiles(messages) {
+  for (const a of messages.flatMap((m) => m.attachments || [])) {
+    if (a.local) fs.rmSync(path.join(inboundDir(), path.basename(a.local)), { force: true });
+  }
+}
+
+/** العميل (أو الصفحة) سحب رسالة (Unsend): بنمسح نصها وصورها من عندنا */
+export function deleteUnsentMessage(channel, userId, mid) {
+  if (!mid) return;
+  const msg = hydrate('messages', q.get(`SELECT m.* FROM messages m JOIN conversations c ON c.id=m.conversation_id
+    WHERE c.channel=? AND c.external_id=? AND m.external_id=?`, channel, String(userId), mid));
+  if (!msg) return;
+  q.run('DELETE FROM messages WHERE id=?', msg.id);
+  removeInboundFiles([msg]);
+  emit('message', { conversation_id: msg.conversation_id });
+}
+
+/** مسح محادثة بكل رسايلها وصورها وأسئلتها المعلّقة. الأوردرات بتفضل (سجل بيع) */
+export function deleteConversation(id) {
+  const messages = hydrateAll('messages', q.all('SELECT * FROM messages WHERE conversation_id=?', id));
+  q.run('DELETE FROM unanswered WHERE conversation_id=?', id);
+  q.run('DELETE FROM conversations WHERE id=?', id);
+  removeInboundFiles(messages);
 }
 
 export function listMessages(conversationId, { limit = 200, afterId = 0 } = {}) {

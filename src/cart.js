@@ -128,9 +128,11 @@ export function saveCustomerFields(convId, fields = {}) {
   const config = customerFieldsConfig();
   const customer = { ...conv.customer };
   const errors = []; const saved = [];
-  for (const [key, valueRaw] of Object.entries(fields)) {
-    const def = config.find((f) => f.key === key);
-    if (!def) { errors.push({ field: key, error: 'حقل غير معروف' }); continue; }
+  for (const [name, valueRaw] of Object.entries(fields)) {
+    // بعض الموديلات (زي Gemini) بتبعت اسم الحقل بالعربي ("الاسم") بدل مفتاحه (name)
+    const def = config.find((f) => f.key === name) || config.find((f) => normalizeAr(f.label) === normalizeAr(name));
+    if (!def) { errors.push({ field: name, error: 'حقل غير معروف', valid_fields: config.map((f) => f.key) }); continue; }
+    const { key } = def;
     let value = String(valueRaw ?? '').trim();
     if (!value) continue;
     if (key === 'phone') {

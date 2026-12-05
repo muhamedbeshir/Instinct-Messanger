@@ -10,6 +10,8 @@ import { q, closeTenantDb, openTenantDb, updateSettings } from '../db.js';
 import { queueStats } from '../queue.js';
 import { now } from '../util.js';
 import { platformAiStatus } from '../ai/config.js';
+import { PROVIDERS, KEY_FIELDS, listModels, testModel } from '../ai/providers.js';
+import { ENV_ANTHROPIC_KEY } from '../config.js';
 
 /** لوحة السوبر أدمن: إدارة المنصة كلها. السوبر أدمن بس. */
 export const admin = express.Router();
@@ -135,20 +137,65 @@ admin.put('/plans/:id', (req, res) => {
 /* ---------- إعدادات المنصة ---------- */
 admin.get('/settings', (req, res) => {
   const s = JSON.parse(JSON.stringify(getPlatformSettings()));
-  if (s.ai.api_key) s.ai.api_key = '__set__';
+  for (const f of KEY_FIELDS) if (s.ai[f]) s.ai[f] = '__set__';
   if (s.meta.app_secret) s.meta.app_secret = '__set__';
   s.meta.verify_code = metaConfig().verify_code;
   res.json({ ...s, ai_status: platformAiStatus() });
 });
 admin.put('/settings', (req, res) => {
   const patch = JSON.parse(JSON.stringify(req.body || {}));
-  if (patch.ai?.api_key === '__set__') delete patch.ai.api_key;
+  for (const f of KEY_FIELDS) {
+    if (patch.ai?.[f] === '__set__') delete patch.ai[f];
+    else if (typeof patch.ai?.[f] === 'string') patch.ai[f] = patch.ai[f].trim();
+  }
+  // الموديل لازم يناسب المشغّل، وإلا كل الردود هتفشل
+  if (patch.ai?.provider !== undefined || patch.ai?.model !== undefined) {
+    const cur = getPlatformSettings().ai;
+    const next = { ...cur, ...patch.ai };
+    const model = String(next.model || '').trim();
+    const provider = next.provider === 'auto' ? 'anthropic' : next.provider;
+    if (provider !== 'mock') {
+      if (!Object.hasOwn(PROVIDERS, provider)) return res.status(400).json({ error: 'مشغّل غير معروف' });
+      const family = { anthropic: /^claude/, gemini: /^gemini/ }[provider];
+      if (!model || (family && !family.test(model))) return res.status(400).json({ error: `اختار موديل يناسب ${PROVIDERS[provider].label} (زرار "هات الموديلات")` });
+    }
+    if (patch.ai.model !== undefined) patch.ai.model = model;
+    // آخر موديل لكل مشغّل، عشان التبديل بينهم ما يحتاجش اختيار الموديل من تاني
+    const before = cur.provider === 'auto' ? 'anthropic' : cur.provider;
+    patch.ai.models = { ...(before !== 'mock' ? { [before]: cur.model } : {}), ...(provider !== 'mock' ? { [provider]: model } : {}) };
+  }
   if (patch.meta?.app_secret === '__set__') delete patch.meta.app_secret;
   if (patch.meta) delete patch.meta.verify_code;
   setPlatformSettings(patch);
   for (const id of allTenantIds()) invalidateTenant(id);
   audit(actor(req), null, 'platform.settings', Object.keys(patch));
   res.json({ ok: true });
+});
+
+/** المشغّل المطلوب ومفتاحه: المكتوب في الخانة، وإلا المحفوظ */
+function aiRequest(req) {
+  const provider = req.body?.provider === 'auto' ? 'anthropic' : String(req.body?.provider || '');
+  if (!Object.hasOwn(PROVIDERS, provider)) return {};
+  const typed = String(req.body?.api_key || '').trim();
+  const key = typed && typed !== '__set__' ? typed : getPlatformSettings().ai[PROVIDERS[provider].keyField] || (provider === 'anthropic' ? ENV_ANTHROPIC_KEY : '');
+  return { provider, key };
+}
+
+admin.post('/ai/test', async (req, res) => {
+  const { provider, key } = aiRequest(req);
+  if (!provider) return res.status(400).json({ error: 'اختار مشغّل الأول' });
+  const model = String(req.body?.model || '').trim();
+  if (!key || !model) return res.status(400).json({ error: 'حط المفتاح واختار الموديل الأول' });
+  try { res.json({ reply: await testModel(provider, key, model) }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+admin.post('/ai/models', async (req, res) => {
+  const { provider, key } = aiRequest(req);
+  if (!provider) return res.status(400).json({ error: 'اختار مشغّل الأول' });
+  if (!key && (provider === 'anthropic' || provider === 'gemini')) return res.status(400).json({ error: 'حط المفتاح الأول' });
+  try { res.json({ models: await listModels(provider, key) }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 /* ---------- طلبات الترقية، تدقيق، سجلات، صحة ---------- */
