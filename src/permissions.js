@@ -32,6 +32,7 @@ export function capFor(method, rawPath) {
   if (/^\/(knowledge|prompt-preview)/.test(p)) return 'knowledge';
   if (/^\/(products|categories-with-counts|sources|upload|shipping|inbound)\b/.test(p)) return 'products';
   if (/^\/(campaigns|segments)\b/.test(p)) return 'campaigns';
+  if (/^\/whatsapp/.test(p)) return method === 'GET' ? 'chats' : 'integrations';
   if (/^\/reports/.test(p)) return 'reports';
   if (/^\/coupons/.test(p)) return 'coupons';
   if (/^\/(team|billing)\b/.test(p)) return 'billing';

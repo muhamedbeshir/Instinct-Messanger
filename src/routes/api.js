@@ -33,6 +33,8 @@ import { createShipment } from '../shipping_companies.js';
 import { orderInvoiceHtml } from '../invoices.js';
 import { exportTenantData, wipeCustomerData, wipeAllTenantData } from '../tenant_data.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../public_api.js';
+import { listTemplates, createTemplate, syncTemplates, deleteTemplate } from '../whatsapp_templates.js';
+import { deliverTemplate } from '../channels/index.js';
 
 export const api = express.Router();
 
@@ -313,10 +315,35 @@ api.delete('/conversations/:id', (req, res) => { deleteConversation(Number(req.p
 /* ---------------- إعادة المراسلة (للمالك: بتبعت لعملاء كتير مرة واحدة) ---------------- */
 const ownerOnly = (req, res, next) => (req.auth.role === 'owner' ? next() : res.status(403).json({ error: 'الصلاحية دي للمالك فقط' }));
 api.get('/campaigns', ownerOnly, (req, res) => res.json({
-  audience: audience({ segmentId: req.query.segment_id }), audience_no_orders: audience({ onlyNoOrders: true, segmentId: req.query.segment_id }), max_text: MAX_TEXT, campaigns: listCampaigns(), segments: listSegments(),
+  audience: audience({ segmentId: req.query.segment_id }), audience_no_orders: audience({ onlyNoOrders: true, segmentId: req.query.segment_id }),
+  audience_template: audience({ kind: 'template', segmentId: req.query.segment_id }),
+  max_text: MAX_TEXT, campaigns: listCampaigns(), segments: listSegments(),
+  templates: listTemplates().filter((t) => ['APPROVED', 'PENDING'].includes(String(t.status).toUpperCase())),
 }));
 api.post('/campaigns', ownerOnly, (req, res) => {
-  try { res.json(createCampaign({ text: req.body?.text, onlyNoOrders: req.body?.only_no_orders === true, segmentId: req.body?.segment_id })); } catch (e) { res.status(400).json({ error: e.message }); }
+  try { res.json(createCampaign({ text: req.body?.text, onlyNoOrders: req.body?.only_no_orders === true, segmentId: req.body?.segment_id, kind: req.body?.kind, template: req.body?.template })); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+/* ---------------- قوالب واتساب ---------------- */
+api.get('/whatsapp/templates', (req, res) => res.json(listTemplates()));
+api.post('/whatsapp/templates', ownerOnly, async (req, res) => {
+  try { res.json(await createTemplate(req.body || {})); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.post('/whatsapp/templates/sync', ownerOnly, async (req, res) => {
+  try { res.json(await syncTemplates()); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.delete('/whatsapp/templates/:id', ownerOnly, async (req, res) => {
+  try { res.json(await deleteTemplate(Number(req.params.id))); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.post('/conversations/:id/template', async (req, res) => {
+  const c = getConversation(req.params.id);
+  if (!c) return res.status(404).json({ error: 'مش موجودة' });
+  const b = req.body || {};
+  if (!b.name || !b.language) return res.status(400).json({ error: 'اختار القالب' });
+  const params = Array.isArray(b.params) ? b.params.map(String) : [];
+  const header = Array.isArray(b.header_params) ? b.header_params.map(String) : [];
+  const r = await deliverTemplate(c.id, { name: b.name, language: b.language, params, header_params: header, sender: 'human' });
+  res.status(r.ok ? 200 : 400).json(r);
 });
 
 /* ---------------- الشرائح ---------------- */

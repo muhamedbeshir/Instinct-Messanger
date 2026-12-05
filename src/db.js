@@ -261,6 +261,24 @@ CREATE TABLE IF NOT EXISTS segments (
   created_at INTEGER NOT NULL
 );
 
+-- قوالب واتساب (Message Templates) المتزامنة من ميتا
+CREATE TABLE IF NOT EXISTS wa_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  meta_id TEXT DEFAULT '',
+  name TEXT NOT NULL,
+  language TEXT DEFAULT 'ar',
+  category TEXT DEFAULT 'MARKETING',
+  status TEXT DEFAULT 'PENDING',
+  header TEXT DEFAULT '',
+  body TEXT DEFAULT '',
+  footer TEXT DEFAULT '',
+  buttons TEXT DEFAULT '[]',
+  params INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  synced_at INTEGER DEFAULT 0,
+  UNIQUE(name, language)
+);
+
 `;
 
 /* أعمدة اتضافت بعد أول إصدار: CREATE TABLE IF NOT EXISTS مبيعدلش جدول موجود */
@@ -279,6 +297,8 @@ const NEW_COLUMNS = [
   ['orders', 'currency', "TEXT DEFAULT ''"],
   ['orders', 'invoice_no', "TEXT DEFAULT ''"],
   ['campaigns', 'payload', "TEXT DEFAULT '{}'"],
+  ['campaigns', 'kind', "TEXT DEFAULT 'text'"],
+  ['campaigns', 'template', "TEXT DEFAULT '{}'"],
 ];
 function addMissingColumns(d) {
   for (const [table, column, type] of NEW_COLUMNS) {
@@ -394,8 +414,9 @@ export const JSON_COLS = {
   conversations: ['cart', 'customer', 'discount', 'state', 'labels'],
   messages: ['attachments', 'meta'],
   orders: ['extra', 'items', 'discount_info'],
-  campaigns: ['payload'],
+  campaigns: ['payload', 'template'],
   segments: ['rules'],
+  wa_templates: ['buttons'],
 };
 export function hydrate(table, row) {
   if (!row) return row;

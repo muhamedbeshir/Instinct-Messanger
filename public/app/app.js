@@ -245,9 +245,10 @@ function threadHtml(messages, { trace } = {}) {
 pages.chats = async (el, arg) => {
   let selected = arg ? Number(arg) : null; let filter = pages.chats.filter || '';
   const FILTERS = [['', 'الكل'], ['needs_human', 'محتاجة تدخلي'], ['paused', 'البوت موقوف فيها']];
-  let team = []; let labels = []; let canned = [];
+  let team = []; let labels = []; let canned = []; let templates = [];
   try { team = (await get('/team')).users.filter((u) => u.active); } catch { team = []; }
   try { [labels, canned] = await Promise.all([get('/labels'), get('/canned-replies')]); } catch { /* */ }
+  try { templates = (await get('/whatsapp/templates')).filter((t) => ['APPROVED', 'PENDING'].includes(String(t.status).toUpperCase())); } catch { /* */ }
   el.innerHTML = head('المحادثات', { sub: 'رد بنفسك على أي عميل، أو سيب البوت يكمل.' })
   + `<div class="tabs" id="flt" role="group" aria-label="تصفية المحادثات">${FILTERS.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === filter}">${l}</button>`).join('')}</div>
   <div class="chat${selected ? ' has-thread' : ''}"><div class="clist" id="clist"></div><div class="thread" id="thread"><div class="msgs placeholder">اختار محادثة من القايمة</div></div></div>`;
@@ -267,7 +268,7 @@ pages.chats = async (el, arg) => {
     const th = $('#thread', el); const prev = $('.msgs', th); const atBottom = !prev || prev.scrollHeight - prev.scrollTop - prev.clientHeight < 80;
     const draft = $('#reply', th)?.value || '';
     th.innerHTML = `<div class="thread__head"><div class="row"><a class="btn ghost small back" href="#/chats">${icon('back')}المحادثات</a><div><div class="channel">${chIcon(c.channel)}<b>${esc(c.display_name || c.external_id)}</b></div><div class="sub">${esc([CH[c.channel] || c.channel, ...Object.values(c.customer || {})].join(' · '))}</div><div class="tags">${labels.filter((l) => (c.labels || []).includes(l.id)).map((l) => `<span class="tag" style="border-color:${esc(l.color)}">${esc(l.name)}</span>`).join('')}${c.assigned_to ? `<span class="tag data">مسندة لـ ${esc(team.find((u) => u.id === c.assigned_to)?.name || 'موظف')}</span>` : '<span class="tag">غير مسندة</span>'}</div></div></div>
-      <div class="actions">${team.length || ME.role === 'owner' ? `<select id="asg" aria-label="إسناد المحادثة"><option value="">غير مسندة</option>${team.map((u) => `<option value="${u.id}" ${u.id === c.assigned_to ? 'selected' : ''}>${esc(u.name || u.email)}</option>`).join('')}</select>` : ''}<button class="small ghost" id="lbl">تاجات</button><button class="small ${c.bot_active ? 'ghost' : ''}" id="tg">${c.bot_active ? 'إيقاف البوت' : 'تشغيل البوت'}</button>${c.needs_human ? '<button class="small ghost" id="rs">تم الحل</button>' : ''}<button class="small danger" id="delc">مسح المحادثة</button></div></div>
+      <div class="actions">${team.length || ME.role === 'owner' ? `<select id="asg" aria-label="إسناد المحادثة"><option value="">غير مسندة</option>${team.map((u) => `<option value="${u.id}" ${u.id === c.assigned_to ? 'selected' : ''}>${esc(u.name || u.email)}</option>`).join('')}</select>` : ''}<button class="small ghost" id="lbl">تاجات</button>${c.channel === 'whatsapp' && templates.length ? '<button class="small ghost" id="tpl">قالب واتساب</button>' : ''}<button class="small ${c.bot_active ? 'ghost' : ''}" id="tg">${c.bot_active ? 'إيقاف البوت' : 'تشغيل البوت'}</button>${c.needs_human ? '<button class="small ghost" id="rs">تم الحل</button>' : ''}<button class="small danger" id="delc">مسح المحادثة</button></div></div>
       ${d.unanswered.map((u) => `<div class="ask"><b>سؤال البوت ما عرفش يجاوبه:</b> ${esc(u.question)}<div class="row"><textarea data-ua="${u.id}" placeholder="اكتب الإجابة، هتتبعت للعميل وتتحفظ في قاعدة المعرفة" aria-label="إجابة السؤال"></textarea><button class="small" data-uans="${u.id}">رد وتعلّم</button></div></div>`).join('')}
       <div class="msgs" id="msgs">${threadHtml(d.messages, { trace: ME?.platform_admin })}</div>
       <div class="composer">${canned.length ? `<select id="canned" aria-label="رد جاهز"><option value="">رد جاهز…</option>${canned.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select>` : ''}<textarea id="reply" aria-label="ردك على العميل" placeholder="ردك (البوت هيسكت شوية)">${esc(draft)}</textarea><button id="send">إرسال</button></div>`;
@@ -276,6 +277,26 @@ pages.chats = async (el, arg) => {
       onSave: async (m) => { const ids = $$('[data-lb]', m.el).filter((i) => i.checked).map((i) => Number(i.dataset.lb)); await post(`/conversations/${selected}/labels`, { label_ids: ids }); labels = await get('/labels'); loadThread(); },
     }).el.querySelector('#nladd').onclick = async (e) => { const name = e.target.closest('.modal').querySelector('#nl').value.trim(); if (!name) return; await post('/labels', { name }); labels = await get('/labels'); toast('اتضاف التاج، اقفل وافتح تاني'); };
     $('#canned', th)?.addEventListener('change', (e) => { const x = canned.find((i) => i.id == e.target.value); if (x) $('#reply', th).value = x.text; });
+    $('#tpl', th)?.addEventListener('click', () => {
+      const m = modal('إرسال قالب واتساب', `<label>القالب</label><select id="wt"><option value="">اختار…</option>${templates.map((t) => `<option value="${esc(t.name)}|${esc(t.language)}">${esc(t.name)} — ${esc(t.language)}</option>`).join('')}</select><div id="wtp" class="fields two"></div><div class="hint">القوالب بتوصل برّه نافذة 24 ساعة لو معتمدة من ميتا.</div>`, {
+        saveText: 'إرسال', onSave: async (mm) => {
+          const [name, language] = $('#wt', mm.el).value.split('|');
+          if (!name) { toast('اختار القالب', true); return false; }
+          const params = $$('[data-bp]', mm.el).map((i) => i.value.trim());
+          const header_params = $$('[data-hp]', mm.el).map((i) => i.value.trim());
+          const r = await post(`/conversations/${selected}/template`, { name, language, params, header_params });
+          if (!r.ok) { toast(r.error || 'ما اتبعتش', true); return false; }
+          toast('اتبعت القالب'); loadThread(); loadList();
+        },
+      });
+      const fill = () => {
+        const t = templates.find((x) => `${x.name}|${x.language}` === $('#wt', m.el).value);
+        if (!t) { $('#wtp', m.el).innerHTML = ''; return; }
+        const hn = (String(t.header || '').match(/\{\{\s*\d+\s*\}\}/g) || []).length; const bn = Number(t.params) || 0;
+        $('#wtp', m.el).innerHTML = [...Array.from({ length: hn }, (_, i) => `<div><label>عنوان {{${i + 1}}}</label><input data-hp="${i}"></div>`), ...Array.from({ length: bn }, (_, i) => `<div><label>متغير {{${i + 1}}}</label><input data-bp="${i}"></div>`)].join('') || '<div class="sub">القالب من غير متغيرات.</div>';
+      };
+      $('#wt', m.el).onchange = fill;
+    });
     const ms = $('#msgs', th); if (atBottom || !prev) ms.scrollTop = ms.scrollHeight; else ms.scrollTop = prev.scrollTop;
     $('#tg', th).onclick = async () => { await post(`/conversations/${selected}/pause`, { paused: c.bot_active }); loadThread(); loadList(); };
     $('#rs', th)?.addEventListener('click', async () => { await post(`/conversations/${selected}/resolve`); loadThread(); loadList(); });
@@ -295,22 +316,45 @@ pages.chats = async (el, arg) => {
 /* --- إعادة المراسلة --- */
 pages.campaigns = async (el) => {
   el.innerHTML = head('إعادة المراسلة', { sub: 'رسالة واحدة تتبعت للي كلموك قريب: عرض، منتج جديد، أو تفكير بأوردر ما كملش.' })
-  + `<div class="card"><label for="ctext">الرسالة</label><textarea id="ctext" dir="auto" placeholder="مثال: خصم 10% على الهوديز لحد بالليل، تحب أحجزلك مقاسك؟"></textarea><div class="hint num" id="clen"></div>
-    <label class="chk"><input type="checkbox" id="cnew"> ابعت بس للي لسه ما طلبوش أوردر</label>
-    <div class="fields two"><div><label for="cseg">شريحة عملاء (اختياري)</label><select id="cseg"><option value="">كل العملاء المتاحين</option></select></div><div><label>&nbsp;</label><button type="button" class="ghost" id="segnew">شريحة جديدة</button></div></div>
+  + `<div class="card"><div class="fields two"><div><label for="ckind">نوع الحملة</label><select id="ckind"><option value="text">رسالة نصية (داخل نافذة 24 ساعة)</option><option value="template">قالب واتساب (خارج 24 ساعة)</option></select></div><div><label for="cseg">شريحة عملاء (اختياري)</label><select id="cseg"><option value="">كل العملاء المتاحين</option></select></div></div>
+    <div id="textbox"><label for="ctext">الرسالة</label><textarea id="ctext" dir="auto" placeholder="مثال: خصم 10% على الهوديز لحد بالليل، تحب أحجزلك مقاسك؟"></textarea><div class="hint num" id="clen"></div>
+    <label class="chk"><input type="checkbox" id="cnew"> ابعت بس للي لسه ما طلبوش أوردر</label></div>
+    <div id="tplbox" hidden><label for="ctpl">قالب واتساب</label><select id="ctpl"></select><div class="hint">القوالب لازم تكون معتمدة من ميتا. المتغيرات {{1}} {{2}} هتتبعت بالقيم اللي تحت.</div><div id="cparams" class="fields two"></div></div>
+    <div class="row" style="margin-top:8px"><button type="button" class="ghost small" id="segnew">شريحة جديدة</button></div>
     <p id="caud" role="status"></p><button id="csend" disabled>إرسال</button>
-    <div class="hint">ميتا بتمنع الرسايل دي لأي عميل عدّى على آخر رسالة منه 24 ساعة، عشان كده بتوصل بس للي كلموك خلال آخر 23 ساعة. كل عميل بياخد رسالة واحدة في اليوم، واللي مستني موظف أو البوت موقوف عنده مش بيتبعتله.</div></div>
+    <div class="hint">الرسائل النصية بتوصل بس للي كلموك خلال آخر 23 ساعة (سياسة ميتا). قوالب واتساب المعتمدة بتوصل برّه النافذة. كل عميل بياخد رسالة واحدة في اليوم، واللي مستني موظف أو البوت موقوف عنده مش بيتبعتله.</div></div>
   <section class="section"><div class="cardhead"><h2>اللي اتبعت قبل كده</h2></div><div id="clist"></div></section>`;
   const text = $('#ctext', el); const onlyNew = $('#cnew', el); const btn = $('#csend', el); const segSel = $('#cseg', el);
+  const kind = $('#ckind', el); const tplBox = $('#tplbox', el); const tplSel = $('#ctpl', el); const paramsBox = $('#cparams', el);
   let data = null; let timer = null; let alive = true;
-  const reach = () => (onlyNew.checked ? data.audience_no_orders : data.audience);
+  const selectedTpl = () => (data?.templates || []).find((t) => `${t.name}|${t.language}` === tplSel.value);
+  const reach = () => (kind.value === 'template' ? data.audience_template : (onlyNew.checked ? data.audience_no_orders : data.audience));
+  const renderParams = () => {
+    const t = selectedTpl(); if (!t) { paramsBox.innerHTML = ''; return; }
+    const headerN = (String(t.header || '').match(/\{\{\s*\d+\s*\}\}/g) || []).length;
+    const bodyN = Number(t.params) || 0;
+    paramsBox.innerHTML = [
+      ...Array.from({ length: headerN }, (_, i) => `<div><label>عنوان {{${i + 1}}}</label><input data-hp="${i}"></div>`),
+      ...Array.from({ length: bodyN }, (_, i) => `<div><label>متغير {{${i + 1}}}</label><input data-bp="${i}"></div>`),
+    ].join('') || '<div class="sub">القالب من غير متغيرات.</div>';
+  };
   const draw = () => {
     if (!data) return;
     const a = reach();
-    text.maxLength = data.max_text;
-    $('#clen', el).textContent = `${text.value.length} من ${data.max_text} حرف`;
-    $('#caud', el).innerHTML = a.total ? `هتوصل دلوقتي لـ <b>${a.total}</b> عميل <span class="sub">(${Object.entries(a.channels).map(([k, n]) => `${esc(CH[k])} ${n}`).join('، ')})</span>` : 'مفيش عملاء ينفع تتبعتلهم رسالة دلوقتي.';
-    btn.disabled = !a.total || !text.value.trim();
+    const isTpl = kind.value === 'template';
+    tplBox.hidden = !isTpl; $('#textbox', el).hidden = isTpl;
+    if (isTpl) {
+      $('#clen', el).textContent = '';
+      const t = selectedTpl();
+      const missing = $$('[data-hp],[data-bp]', paramsBox).some((i) => !i.value.trim());
+      $('#caud', el).innerHTML = a.total ? `هتوصل دلوقتي لـ <b>${a.total}</b> عميل واتساب <span class="sub">(خارج نافذة 24 ساعة)</span>` : 'مفيش عملاء واتساب ينفع تتبعتلهم القالب دلوقتي.';
+      btn.disabled = !a.total || !t || missing;
+    } else {
+      text.maxLength = data.max_text;
+      $('#clen', el).textContent = `${text.value.length} من ${data.max_text} حرف`;
+      $('#caud', el).innerHTML = a.total ? `هتوصل دلوقتي لـ <b>${a.total}</b> عميل <span class="sub">(${Object.entries(a.channels).map(([k, n]) => `${esc(CH[k])} ${n}`).join('، ')})</span>` : 'مفيش عملاء ينفع تتبعتلهم رسالة دلوقتي.';
+      btn.disabled = !a.total || !text.value.trim();
+    }
   };
   const load = async () => {
     clearTimeout(timer);
@@ -321,12 +365,18 @@ pages.campaigns = async (el) => {
     data = fresh; draw();
     const cur = segSel.value;
     segSel.innerHTML = `<option value="">كل العملاء المتاحين</option>${(data.segments || []).map((s) => `<option value="${s.id}" ${String(s.id) === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}`;
+    const curT = tplSel.value;
+    tplSel.innerHTML = `<option value="">اختار قالب…</option>${(data.templates || []).map((t) => `<option value="${esc(t.name)}|${esc(t.language)}" ${`${t.name}|${t.language}` === curT ? 'selected' : ''}>${esc(t.name)} — ${esc(t.language)}${t.status === 'APPROVED' ? '' : ` (${esc(t.status)})`}</option>`).join('')}`;
+    if (kind.value === 'template') renderParams();
     const rows = data.campaigns;
     $('#clist', el).innerHTML = `<div class="tablebox">${rows.length ? `<div class="tablewrap"><table class="stack"><thead><tr><th>الرسالة</th><th>الوقت</th><th>النتيجة</th></tr></thead><tbody>${rows.map((c) => `<tr><td class="full" dir="auto">${esc(c.text)}${c.only_no_orders ? '<div class="sub">للي ما طلبوش أوردر بس</div>' : ''}</td><td class="muted num">${when(c.created_at)}</td>
       <td><span class="tag ok">اتبعتت ${c.sent} من ${c.total}</span>${c.queued ? ` <span class="tag">في الطريق ${c.queued}</span>` : ''}${c.failed ? ` <span class="tag bad">ما اتبعتتش ${c.failed}</span>` : ''}${c.skipped ? ` <span class="tag warn" title="مدتهم خلصت أو اتحولوا لموظف قبل ما دورهم ييجي">اتشالوا ${c.skipped}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : empty('لسه ما بعتش أي رسالة.')}</div>`;
     if (rows.some((c) => c.queued)) timer = setTimeout(() => load().catch(() => {}), 3000);
   };
   text.oninput = draw; onlyNew.onchange = draw;
+  kind.onchange = () => { renderParams(); draw(); };
+  tplSel.onchange = () => { renderParams(); draw(); };
+  paramsBox.oninput = draw;
   segSel.onchange = () => load();
   $('#segnew', el).onclick = () => modal('شريحة عملاء جديدة', `<label>الاسم</label><input id="sg_n" placeholder="مثال: عملاء ما طلبوش من شهر"><div class="fields two"><div><label>أقل عدد أوردرات</label><input id="sg_min" type="number" value="0"></div><div><label>آخر أوردر من كام يوم</label><input id="sg_days" type="number" value="0"></div></div><label>القناة</label><select id="sg_ch"><option value="">كل القنوات</option><option value="messenger">ماسنجر</option><option value="instagram">إنستجرام</option><option value="whatsapp">واتساب</option></select><label class="chk"><input type="checkbox" id="sg_no"> عملاء لسه ما طلبوش</label>`, {
     onSave: async (m) => {
@@ -339,9 +389,18 @@ pages.campaigns = async (el) => {
     if (!confirmBox(`الرسالة هتتبعت لـ ${n} عميل ومينفعش ترجع. تأكيد؟`)) return;
     btn.disabled = true;
     try {
-      const r = await post('/campaigns', { text: text.value, only_no_orders: onlyNew.checked, segment_id: segSel.value || null });
-      text.value = ''; toast(`الرسالة في الطريق لـ ${r.total} عميل`);
-    } finally { await load(); }
+      if (kind.value === 'template') {
+        const t = selectedTpl();
+        if (!t) return;
+        const params = $$('[data-bp]', paramsBox).map((i) => i.value.trim());
+        const header_params = $$('[data-hp]', paramsBox).map((i) => i.value.trim());
+        const r = await post('/campaigns', { kind: 'template', template: { name: t.name, language: t.language, params, header_params }, segment_id: segSel.value || null });
+        toast(`القالب في الطريق لـ ${r.total} عميل`);
+      } else {
+        const r = await post('/campaigns', { text: text.value, only_no_orders: onlyNew.checked, segment_id: segSel.value || null });
+        text.value = ''; toast(`الرسالة في الطريق لـ ${r.total} عميل`);
+      }
+    } catch (e) { toast(e.message, true); } finally { await load(); }
   };
   cleanup = () => { alive = false; clearTimeout(timer); };
   await load();
@@ -844,6 +903,31 @@ pages.canned = async (el) => {
   await load();
 };
 
+/* --- قوالب واتساب --- */
+pages.templates = async (el) => {
+  const load = async () => {
+    const [rows, s] = await Promise.all([get('/whatsapp/templates'), get('/settings')]);
+    const wa = s.channels.whatsapp;
+    el.innerHTML = head('قوالب واتساب', { sub: 'قوالب معتمدة من ميتا للإرسال برّه نافذة 24 ساعة. لازم واتساب يكون مربوط.', actions: '<button class="ghost" id="sync">مزامنة القوالب</button><button id="add">قالب جديد</button>' })
+    + (!wa.enabled || !wa.waba_id ? '<div class="note warn">واتساب مش مربوط أو مفيش WABA ID. اربط واتساب الأول من صفحة القنوات.</div>' : '')
+    + `<div class="tablebox">${rows.length ? `<div class="tablewrap"><table><thead><tr><th>الاسم</th><th>اللغة</th><th>النوع</th><th>الحالة</th><th>المتغيرات</th><th></th></tr></thead><tbody>${rows.map((t) => `<tr><td><b><bdi dir="ltr">${esc(t.name)}</bdi></b><div class="sub" dir="auto">${esc(t.body)}</div></td><td><bdi dir="ltr">${esc(t.language)}</bdi></td><td>${esc(t.category)}</td><td>${t.status === 'APPROVED' ? '<span class="tag ok">معتمد</span>' : t.status === 'REJECTED' ? '<span class="tag bad">مرفوض</span>' : `<span class="tag warn">${esc(t.status)}</span>`}</td><td class="num">${t.params || 0}</td><td><button class="danger small" data-rm="${t.id}">حذف</button></td></tr>`).join('')}</tbody></table></div>` : empty('مفيش قوالب. اعمل قالب جديد أو زامن من ميتا.')}</div>`;
+    $('#sync', el).onclick = async () => { try { const r = await post('/whatsapp/templates/sync'); toast(`اتزامن ${r.synced} قالب`); load(); } catch (e) { toast(e.message, true); } };
+    $('#add', el).onclick = () => modal('قالب واتساب جديد', `<div class="fields two"><div><label>الاسم (إنجليزي)</label><input id="t_n" dir="ltr" placeholder="order_update"></div><div><label>اللغة</label><select id="t_l"><option value="ar">ar</option><option value="en_US">en_US</option><option value="en">en</option></select></div>
+      <div><label>النوع</label><select id="t_c"><option value="MARKETING">تسويقي</option><option value="UTILITY">خدمي</option></select></div><div><label>عنوان (اختياري)</label><input id="t_h"></div></div>
+      <label>نص القالب (استخدم {{1}} {{2}} للمتغيرات)</label><textarea id="t_b" dir="auto" placeholder="أهلاً {{1}}، عندنا عرض جديد..."></textarea>
+      <label>تذييل (اختياري)</label><input id="t_f">
+      <label>أزرار (كل سطر: نص | رابط — أو نص لو رد سريع)</label><textarea id="t_btn" dir="auto" placeholder="تسوق الآن | https://example.com"></textarea>`, {
+      onSave: async (m) => {
+        const buttons = $('#t_btn', m.el).value.split('\n').map((x) => x.trim()).filter(Boolean).map((line) => { const [text, url] = line.split('|').map((x) => x.trim()); return url ? { type: 'URL', text, url } : { type: 'QUICK_REPLY', text: line }; });
+        await post('/whatsapp/templates', { name: $('#t_n', m.el).value.trim(), language: $('#t_l', m.el).value, category: $('#t_c', m.el).value, header: $('#t_h', m.el).value, body: $('#t_b', m.el).value, footer: $('#t_f', m.el).value, buttons });
+        toast('اتعمل القالب ومستني موافقة ميتا'); load();
+      },
+    });
+    $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (confirmBox('حذف القالب من ميتا ومن هنا؟')) { try { await del(`/whatsapp/templates/${b.dataset.rm}`); load(); } catch (e) { toast(e.message, true); } } }; });
+  };
+  await load();
+};
+
 pages.health = async (el) => {
   const h = await get('/health');
   const on = h.bot_enabled && h.status === 'active';
@@ -864,7 +948,7 @@ const NAV_OWNER = [
   ['', [['home', 'نظرة عامة'], ['orders', 'الأوردرات', 'ordersBadge'], ['chats', 'المحادثات', 'chatsBadge'], ['campaigns', 'إعادة المراسلة'], ['reports', 'التقارير']]],
   ['الكتالوج', [['products', 'المنتجات'], ['categories', 'الأقسام'], ['import', 'استيراد من شيت'], ['shipping', 'الشحن'], ['coupons', 'الكوبونات']]],
   ['البوت', [['sim', 'تجربة البوت'], ['persona', 'الشخصية والتعليمات'], ['behavior', 'سلوك البوت'], ['discounts', 'الخصومات والأوضاع'], ['canned', 'ردود جاهزة'], ['knowledge', 'قاعدة المعرفة', 'qBadge']]],
-  ['الحساب', [['channels', 'القنوات'], ['integrations', 'الربط والتكامل'], ['settings', 'إعدادات عامة'], ['team', 'فريق العمل'], ['billing', 'الاشتراك'], ['health', 'حالة الخدمة']]],
+  ['الحساب', [['channels', 'القنوات'], ['templates', 'قوالب واتساب'], ['integrations', 'الربط والتكامل'], ['settings', 'إعدادات عامة'], ['team', 'فريق العمل'], ['billing', 'الاشتراك'], ['health', 'حالة الخدمة']]],
 ];
 const NAV_STAFF = [['', [['home', 'نظرة عامة'], ['orders', 'الأوردرات', 'ordersBadge'], ['chats', 'المحادثات', 'chatsBadge'], ['knowledge', 'أسئلة البوت', 'qBadge'], ['sim', 'تجربة البوت']]]];
 const allowed = () => new Set((ME.role === 'owner' ? NAV_OWNER : NAV_STAFF).flatMap(([, items]) => items.map((i) => i[0])).concat(['account']));

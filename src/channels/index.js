@@ -4,6 +4,7 @@ import { enqueue } from '../queue.js';
 import { absoluteUrl, localMedia } from '../images.js';
 import { emit } from '../events.js';
 import * as meta from './meta.js';
+import { sendTemplate } from '../whatsapp_templates.js';
 import * as logger from '../logger.js';
 
 const LIMITS = { messenger: 1900, instagram: 950, whatsapp: 3800, simulator: 4000 };
@@ -28,6 +29,7 @@ export function plainText(s) {
 
 async function transmit(conv, msg) {
   if (conv.channel === 'simulator') return null;
+  if (msg.meta?.template) return sendTemplate(conv, msg.meta.template);
   if (msg.attachments?.[0]?.type === 'image') {
     const { url } = msg.attachments[0];
     // ماسنجر: صورنا المرفوعة بتتبعت كملف، عشان الإرسال ما يقعش لو ميتا ما قدرتش تنزّلها من رابطنا ("Upload failed")
@@ -74,6 +76,23 @@ export async function deliver(convId, { text = '', images = [], sender = 'bot', 
     results.push(await sendOne(conv, { text: chunks[i], sender, metaInfo: extra }));
   }
   return results;
+}
+
+/** إرسال قالب واتساب (مسموح خارج نافذة 24 ساعة) وتسجيله في المحادثة */
+export async function deliverTemplate(convId, { name, language, params = [], header_params = [], sender = 'human', meta: metaInfo } = {}) {
+  const conv = getConversation(convId);
+  const label = `قالب: ${name}`;
+  const msg = addMessage(conv.id, { direction: 'out', sender, text: label, meta: { ...(metaInfo || {}), template: { name, language, params, header_params } }, status: 'pending' });
+  try {
+    const externalId = await sendTemplate(conv, { name, language, params, header_params });
+    q.run(`UPDATE messages SET status='sent', external_id=COALESCE(?, external_id) WHERE id=?`, externalId, msg.id);
+    return { ok: true, id: msg.id };
+  } catch (e) {
+    logger.error('send', `فشل إرسال قالب ${name} على ${conv.channel}: ${e.message}`);
+    q.run(`UPDATE messages SET status='failed' WHERE id=?`, msg.id);
+    enqueue({ kind: 'send', payload: { message_id: msg.id }, conversationId: conv.id, delayMs: 5000 });
+    return { ok: false, id: msg.id, error: e.message };
+  } finally { emit('message_status', { id: msg.id, conversation_id: conv.id }); }
 }
 
 /** إعادة محاولة إرسال رسالة فشلت */

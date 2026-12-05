@@ -12,6 +12,7 @@ import { admin } from './routes/admin.js';
 import { api } from './routes/api.js';
 import { publicApi } from './public_api.js';
 import { startMaintenance } from './maintenance.js';
+import { startMonitor } from './monitor.js';
 import { registerHandler, startWorker, queueStats } from './queue.js';
 import { respond, replyFailed } from './ai/agent.js';
 import { platformAiStatus } from './ai/config.js';
@@ -165,6 +166,7 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
   startSourceScheduler();
   startTokenScheduler();
   startMaintenance();
+  startMonitor();
   createApp().listen(PORT, HOST, () => {
     logger.info('server', `شغال على http://localhost:${PORT}  (بيانات: ${DATA_DIR})`);
     const ai = platformAiStatus();

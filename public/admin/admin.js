@@ -134,6 +134,12 @@ pages.settings = async (el) => {
     <div class="fields"><div><label for="a_t">أقصى طول رد (tokens)</label><input id="a_t" type="number" value="${ai.max_tokens}"></div><div><label for="a_o">مهلة الرد (ms)</label><input id="a_o" type="number" value="${ai.timeout_ms}"></div></div>
     <label class="chk"><input type="checkbox" id="a_mock" ${ai.allow_mock ? 'checked' : ''}> اسمح بالوضع التجريبي في الإنتاج (مش مفضّل: بيرد برد مبسّط على عملاء حقيقيين)</label>`)
   + group('الفواتير وفترة السماح', 'بتتحكم في فواتير الاشتراكات والضريبة، وعدد الأيام بعد انتهاء الاشتراك قبل ما البوت يقف.', `<div class="fields"><div><label for="b_g">أيام السماح بعد انتهاء الاشتراك</label><input id="b_g" type="number" min="0" value="${s.billing?.grace_days ?? 3}"></div><div><label for="b_t">الضريبة على الاشتراك (%)</label><input id="b_t" type="number" min="0" step="any" value="${s.billing?.tax_percent ?? 0}"></div><div><label for="b_p">بداية رقم الفاتورة</label><input id="b_p" dir="ltr" value="${esc(s.billing?.invoice_prefix || 'INV-')}"></div><div><label for="b_n">رقم الفاتورة الجاي</label><input id="b_n" type="number" value="${s.billing?.next_invoice ?? 1001}"></div></div><div class="hint">أيام الاحتفاظ ببيانات العملاء على مستوى المنصة (0 = بدون حذف) — كل متجر يقدر يعدّلها من إعداداته كمان.</div><div class="fields"><div><label for="b_r">الاحتفاظ بالبيانات (أيام)</label><input id="b_r" type="number" min="0" value="${s.data?.retention_days ?? 0}"></div></div>`)
+  + group('المراقبة والتنبيهات', 'فحص دوري للطابور والرسائل الفاشلة والذكاء الاصطناعي والقرص. التنبيهات بتوصل تليجرام + جرس الإدارة.', `<div class="fields"><div><label for="mo_e">المراقبة شغالة</label><label class="chk"><input type="checkbox" id="mo_e" ${s.monitor?.enabled !== false ? 'checked' : ''}> مفعّلة</label></div><div><label for="mo_i">كل كام دقيقة</label><input id="mo_i" type="number" min="1" value="${s.monitor?.interval_min ?? 5}"></div>
+    <div><label for="mo_t">Telegram Bot Token</label><input id="mo_t" type="password" dir="ltr" autocomplete="new-password" value="${s.monitor?.telegram_bot_token === '__set__' ? '__set__' : ''}" placeholder="${s.monitor?.telegram_bot_token === '__set__' ? 'محفوظ' : ''}"></div><div><label for="mo_c">Telegram Chat ID</label><input id="mo_c" dir="ltr" value="${esc(s.monitor?.telegram_chat_id || '')}"></div>
+    <div><label for="mo_p">Ping URL (healthchecks.io اختياري)</label><input id="mo_p" dir="ltr" value="${esc(s.monitor?.ping_url || '')}"></div><div><label for="mo_q">تنبيه لو الطابور اتأخر (دقايق)</label><input id="mo_q" type="number" value="${s.monitor?.queue_minutes ?? 15}"></div>
+    <div><label for="mo_j">حد المهام الفاشلة</label><input id="mo_j" type="number" value="${s.monitor?.failed_jobs ?? 5}"></div><div><label for="mo_m">حد الرسائل الفاشلة</label><input id="mo_m" type="number" value="${s.monitor?.failed_messages ?? 5}"></div>
+    <div><label for="mo_d">حد القرص %</label><input id="mo_d" type="number" value="${s.monitor?.disk_percent ?? 90}"></div><div><label for="mo_r">حد الأخطاء/ساعة</label><input id="mo_r" type="number" value="${s.monitor?.error_alerts_per_hour ?? 20}"></div></div>
+    <div class="actions"><button type="button" class="ghost" id="mo_test">جرّب تنبيه تليجرام</button><button type="button" class="ghost" id="mo_run">شغّل فحص دلوقتي</button></div><p class="hint" id="mo_out" role="status"></p>`)
   + group('الربط المركزي مع ميتا', 'تطبيق ميتا واحد للمنصة كلها، والعميل بيربط بزرار واحد من غير ما يعمل تطبيق. محتاج تطبيق معتمد (Tech Provider و App Review). من غير القيم دي العملاء بيستخدموا الربط اليدوي.',
     `<div class="fields two"><div><label for="m_i">App ID</label><input id="m_i" dir="ltr" value="${esc(s.meta.app_id)}"></div><div><label for="m_s">App Secret</label><input id="m_s" type="password" dir="ltr" autocomplete="new-password" value="${s.meta.app_secret === '__set__' ? '__set__' : ''}" placeholder="${s.meta.app_secret === '__set__' ? 'محفوظ' : ''}"></div>
     <div><label for="m_w">Config ID لواتساب (Embedded Signup)</label><input id="m_w" dir="ltr" value="${esc(s.meta.config_id_whatsapp)}"></div><div><label for="m_m">Config ID لماسنجر وإنستجرام</label><input id="m_m" dir="ltr" value="${esc(s.meta.config_id_messenger)}"></div></div>
@@ -185,11 +191,20 @@ pages.settings = async (el) => {
     finally { btn.disabled = false; }
   };
   showProvider();
+  $('#mo_test', el).onclick = async () => {
+    const out = $('#mo_out', el); out.textContent = 'بنجرّب...';
+    try { await post('/admin/monitor/test'); out.textContent = 'وصل التنبيه على تليجرام ✓'; } catch (e) { out.textContent = `ما وصلش: ${e.message}`; }
+  };
+  $('#mo_run', el).onclick = async () => {
+    const out = $('#mo_out', el); out.textContent = 'بنفحص...';
+    try { const r = await post('/admin/monitor/run', { force: true }); out.textContent = r.issues?.length ? `فيه ${r.issues.length} مشكلة — شوف صفحة صحة النظام` : 'كله تمام ✓'; } catch (e) { out.textContent = e.message; }
+  };
   $('#save', el).onclick = async () => {
     const v = (i) => $(i, el);
     const keys = Object.fromEntries(AI_PROVIDERS.map(([id, , f]) => [f, v(`#a_k_${id}`).value.trim()]).filter(([, k]) => k && k !== '__set__'));
     await put('/admin/settings', { ai: { provider: v('#a_p').value, model: v('#a_m').value.trim(), ...keys, max_tokens: Number(v('#a_t').value), timeout_ms: Number(v('#a_o').value), allow_mock: v('#a_mock').checked },
       billing: { grace_days: Number(v('#b_g').value), tax_percent: Number(v('#b_t').value), invoice_prefix: v('#b_p').value.trim(), next_invoice: Number(v('#b_n').value) }, data: { retention_days: Number(v('#b_r').value) },
+      monitor: { enabled: v('#mo_e').checked, interval_min: Number(v('#mo_i').value), ...(v('#mo_t').value && v('#mo_t').value !== '__set__' ? { telegram_bot_token: v('#mo_t').value.trim() } : {}), telegram_chat_id: v('#mo_c').value.trim(), ping_url: v('#mo_p').value.trim(), queue_minutes: Number(v('#mo_q').value), failed_jobs: Number(v('#mo_j').value), failed_messages: Number(v('#mo_m').value), disk_percent: Number(v('#mo_d').value), error_alerts_per_hour: Number(v('#mo_r').value) },
       meta: { app_id: v('#m_i').value.trim(), ...(v('#m_s').value && v('#m_s').value !== '__set__' ? { app_secret: v('#m_s').value.trim() } : {}), config_id_whatsapp: v('#m_w').value.trim(), config_id_messenger: v('#m_m').value.trim() },
       brand: { name: v('#b_n').value }, signup: { open: v('#s_o').checked, default_plan: v('#s_p').value }, public_url: v('#pu').value.trim(), support: { email: v('#su_e').value, whatsapp: v('#su_w').value }, payment_instructions: v('#pi').value, announcement: { text: v('#an_t').value, level: v('#an_l').value } });
     toast('اتحفظ'); pages.settings(el);
@@ -209,8 +224,10 @@ pages.logs = async (el) => {
   await load();
 };
 pages.health = async (el) => {
-  const h = await get('/admin/health');
+  const [h, mon] = await Promise.all([get('/admin/health'), get('/admin/monitor')]);
   const mock = h.ai.provider === 'mock';
+  const st = mon.status;
+  const issues = st?.issues || [];
   el.innerHTML = head('صحة النظام', { sub: mock ? 'البوت شغال في الوضع التجريبي.' : `الذكاء الاصطناعي: <b>${esc(h.ai.label)}</b> (<bdi>${esc(h.ai.model)}</bdi>)` })
   + (mock ? '<div class="note bad">مفيش مفتاح ذكاء اصطناعي: ضيفه من إعدادات المنصة، وإلا البوت مش هيرد على العملاء في الإنتاج.</div>' : '')
   + (h.public_url ? '' : '<div class="note warn">الرابط العام للمنصة مش مضبوط (من إعدادات المنصة): صور المنتجات وروابط الـ webhook محتاجينه.</div>')
@@ -220,7 +237,20 @@ pages.health = async (el) => {
     ${kpi('رسايل ما اتبعتتش', h.failed_messages)}
     ${kpi('ذاكرة السيرفر (MB)', h.memory_mb)}
     ${kpi('حجم قواعد المتاجر (MB)', h.tenants_db_mb)}
-    ${kpi('دقايق التشغيل', Math.round(h.uptime_s / 60))}</div>`;
+    ${kpi('دقايق التشغيل', Math.round(h.uptime_s / 60))}</div>
+  <section class="section"><div class="cardhead"><h2>المراقبة التلقائية</h2><div class="actions"><button class="ghost small" id="mrun">فحص دلوقتي</button><button class="ghost small" id="mtest">جرّب تليجرام</button></div></div>
+    <div class="card"><div class="list">
+      <div class="li"><span>آخر فحص</span><b>${st?.at ? when(st.at) : 'لسه ما اشتغلتش'}</b></div>
+      <div class="li"><span>القرص</span><b class="num">${st ? `${st.disk.used_pct}% (فاضي ${st.disk.free_gb}GB)` : '—'}</b></div>
+      <div class="li"><span>ذكاء اصطناعي</span><b>${st?.ai?.key_set ? `مفتاح موجود (${esc(st.ai.provider)})` : 'مفيش مفتاح'}</b></div>
+      <div class="li"><span>أخطاء آخر ساعة</span><b class="num">${st?.errors_hour ?? '—'}</b></div>
+    </div>
+    ${issues.length ? `<div class="note bad"><b>${issues.length} مشكلة:</b> ${issues.map((i) => esc(i.message)).join(' · ')}</div>` : '<div class="note">مفيش مشاكل حاليًا.</div>'}
+    <p class="hint" id="mout" role="status"></p></div>
+    ${mon.events?.length ? `<div class="tablebox section">${table('<th>الوقت</th><th>المستوى</th><th>التنبيه</th>', mon.events.slice(0, 12).map((e) => `<tr><td class="muted num">${when(e.created_at)}</td><td><span class="tag ${e.level === 'critical' ? 'bad' : e.level === 'warn' ? 'warn' : ''}">${esc(e.level)}</span></td><td class="full" dir="auto">${esc(e.message)}</td></tr>`), '')}</div>` : ''}
+  </section>`;
+  $('#mrun', el).onclick = async () => { $('#mout', el).textContent = 'بنفحص...'; try { const r = await post('/admin/monitor/run', { force: true }); toast(r.issues.length ? `${r.issues.length} مشكلة` : 'كله تمام'); pages.health(el); } catch (e) { $('#mout', el).textContent = e.message; } };
+  $('#mtest', el).onclick = async () => { try { await post('/admin/monitor/test'); toast('وصل التنبيه على تليجرام'); } catch (e) { toast(e.message, true); } };
 };
 pages.admins = async (el) => {
   const a = await get('/admin/admins');

@@ -6,6 +6,7 @@ import {
   createTenant, usageOf, periodKey, audit, allTenantIds, metaConfig, pnotify, nextInvoiceNo,
 } from '../platform.js';
 import { paymentInvoiceHtml } from '../invoices.js';
+import { monitorSnapshot, runMonitor, testAlert } from '../monitor.js';
 import { runInTenant, tenantDir } from '../tenancy.js';
 import { q, closeTenantDb, openTenantDb, updateSettings } from '../db.js';
 import { queueStats } from '../queue.js';
@@ -130,6 +131,15 @@ admin.get('/notifications', (req, res) => {
   res.json({ rows, unread: pq.get('SELECT COUNT(*) AS n FROM pnotifications WHERE read_at IS NULL').n });
 });
 admin.post('/notifications/read', (req, res) => { pq.run('UPDATE pnotifications SET read_at=? WHERE read_at IS NULL', now()); res.json({ ok: true }); });
+
+/* ---------- المراقبة ---------- */
+admin.get('/monitor', (req, res) => res.json({ ...monitorSnapshot(), config: getPlatformSettings().monitor }));
+admin.post('/monitor/run', async (req, res) => {
+  try { res.json(await runMonitor({ force: req.body?.force === true })); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+admin.post('/monitor/test', async (req, res) => {
+  try { res.json(await testAlert()); } catch (e) { res.status(400).json({ error: e.message }); }
+});
 admin.post('/users/:id/password', (req, res) => {
   const u = pq.get('SELECT * FROM users WHERE id=?', req.params.id); if (!u) return res.status(404).json({ error: 'مش موجود' });
   try { auth.setUserPassword(u.id, req.body?.password); audit(actor(req), u.tenant_id, 'user.password_reset', u.email); res.json({ ok: true }); } catch (e) { res.status(400).json({ error: e.message }); }
@@ -154,6 +164,7 @@ admin.put('/plans/:id', (req, res) => {
 admin.get('/settings', (req, res) => {
   const s = JSON.parse(JSON.stringify(getPlatformSettings()));
   for (const f of KEY_FIELDS) if (s.ai[f]) s.ai[f] = '__set__';
+  if (s.monitor?.telegram_bot_token) s.monitor.telegram_bot_token = '__set__';
   if (s.meta.app_secret) s.meta.app_secret = '__set__';
   s.meta.verify_code = metaConfig().verify_code;
   res.json({ ...s, ai_status: platformAiStatus() });
@@ -181,6 +192,7 @@ admin.put('/settings', (req, res) => {
     patch.ai.models = { ...(before !== 'mock' ? { [before]: cur.model } : {}), ...(provider !== 'mock' ? { [provider]: model } : {}) };
   }
   if (patch.meta?.app_secret === '__set__') delete patch.meta.app_secret;
+  if (patch.monitor?.telegram_bot_token === '__set__') delete patch.monitor.telegram_bot_token;
   if (patch.meta) delete patch.meta.verify_code;
   setPlatformSettings(patch);
   for (const id of allTenantIds()) invalidateTenant(id);

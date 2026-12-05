@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS reminders (
   tenant_id INTEGER NOT NULL, kind TEXT NOT NULL, sent_at INTEGER NOT NULL,
   PRIMARY KEY (tenant_id, kind)
 );
+CREATE TABLE IF NOT EXISTS monitor_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT DEFAULT 'info', key TEXT DEFAULT '',
+  message TEXT DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitor_alerts (
+  key TEXT PRIMARY KEY, sent_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitor_state (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL
+);
 `);
 // أعمدة اتضافت بعد أول إصدار
 for (const [table, column, type] of [
@@ -96,6 +106,10 @@ export const PLATFORM_DEFAULTS = {
   meta: { app_id: '', app_secret: '', verify_code: '', config_id_whatsapp: '', config_id_messenger: '', graph_version: DEFAULT_GRAPH_VERSION },
   billing: { grace_days: 3, tax_percent: 0, invoice_prefix: 'INV-', next_invoice: 1001 },
   data: { retention_days: 0 }, // 0 = مفيش حذف تلقائي
+  monitor: {
+    enabled: true, interval_min: 5, telegram_bot_token: '', telegram_chat_id: '', ping_url: '',
+    queue_minutes: 15, failed_jobs: 5, failed_messages: 5, disk_percent: 90, error_alerts_per_hour: 20,
+  },
   signup: { open: true, default_plan: 'trial' },
   public_url: '',
   support: { email: '', whatsapp: '' },

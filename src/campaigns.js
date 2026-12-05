@@ -1,10 +1,11 @@
 import { q, getSetting } from './db.js';
-import { now } from './util.js';
+import { now, parseJSON } from './util.js';
 import { enqueue } from './queue.js';
 import { tenantInfo } from './platform.js';
-import { deliver } from './channels/index.js';
+import { deliver, deliverTemplate } from './channels/index.js';
 import { withTransaction } from './conversations.js';
 import { segmentWhere } from './segments.js';
+import { listTemplates } from './whatsapp_templates.js';
 
 /**
  * إعادة المراسلة: صاحب المتجر يكتب رسالة واحدة وتتبعت للعملاء اللي كلّموه قريب.
@@ -43,26 +44,56 @@ function targets({ onlyNoOrders = false, conversationId = null, segmentId = null
   return q.all(`SELECT c.id, c.channel FROM conversations c WHERE ${where.join(' AND ')} ORDER BY c.last_message_at`, ...args);
 }
 
+/** أهداف قالب واتساب: مسموح برّه نافذة 24 ساعة (القالب معتمد من ميتا) */
+function templateTargets({ segmentId = null, conversationId = null } = {}) {
+  if (!getSetting('channels.whatsapp.enabled')) return [];
+  const where = [
+    `c.channel='whatsapp'`,
+    'c.needs_human=0 AND c.bot_paused=0',
+    `EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='in')`,
+    `NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.created_at>? AND json_extract(m.meta,'$.campaign') IS NOT NULL)`,
+  ];
+  const args = [now() - REPEAT_MS];
+  if (segmentId) {
+    const seg = q.get('SELECT * FROM segments WHERE id=?', Number(segmentId));
+    if (seg) { const sw = segmentWhere({ ...seg, rules: parseJSON(seg.rules, {}) }); where.push(...sw.where); args.push(...sw.args); }
+  }
+  if (conversationId) { where.push('c.id=?'); args.push(conversationId); }
+  else where.push(`NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conversation_id=c.id AND j.kind='campaign' AND j.status IN ('pending','running'))`);
+  return q.all(`SELECT c.id, c.channel FROM conversations c WHERE ${where.join(' AND ')} ORDER BY c.last_message_at`, ...args);
+}
+
 /** العدد اللي هيوصله، متقسم بالقناة. الأقدم الأول لأن مدته أقرب تخلص */
-export function audience({ onlyNoOrders = false, segmentId = null } = {}) {
-  const rows = targets({ onlyNoOrders, segmentId });
+export function audience({ onlyNoOrders = false, segmentId = null, kind = 'text' } = {}) {
+  const rows = kind === 'template' ? templateTargets({ segmentId }) : targets({ onlyNoOrders, segmentId });
   const channels = {};
   for (const r of rows) channels[r.channel] = (channels[r.channel] || 0) + 1;
   return { total: rows.length, channels };
 }
 
-export function createCampaign({ text, onlyNoOrders = false, segmentId = null }) {
+export function createCampaign({ text, onlyNoOrders = false, segmentId = null, kind = 'text', template = null }) {
   const body = String(text || '').trim();
-  if (!body) throw new Error('اكتب الرسالة');
-  if (body.length > MAX_TEXT) throw new Error(`الرسالة طويلة: أقصى طول ${MAX_TEXT} حرف`);
+  const isTemplate = kind === 'template';
+  if (isTemplate) {
+    const t = template || {};
+    if (!t.name || !t.language) throw new Error('اختار قالب واتساب الأول');
+    const known = listTemplates().find((x) => x.name === t.name && x.language === t.language);
+    if (!known) throw new Error('القالب مش متزامن. دوس "مزامنة القوالب" الأول');
+    if (!['APPROVED', 'PENDING'].includes(String(known.status).toUpperCase())) throw new Error(`القالب حالته ${known.status} ومش جاهز للإرسال`);
+    if (body.length > 300) throw new Error('نص التعريف طويل');
+  } else {
+    if (!body) throw new Error('اكتب الرسالة');
+    if (body.length > MAX_TEXT) throw new Error(`الرسالة طويلة: أقصى طول ${MAX_TEXT} حرف`);
+  }
   return withTransaction(() => {
     const segId = segmentId ? Number(segmentId) : null;
-    const rows = targets({ onlyNoOrders, segmentId: segId });
-    if (!rows.length) throw new Error('مفيش عملاء ينفع تتبعتلهم رسالة دلوقتي');
-    const id = Number(q.run('INSERT INTO campaigns(text, only_no_orders, payload, total, created_at) VALUES(?,?,?,?,?)',
-      body, onlyNoOrders ? 1 : 0, JSON.stringify({ segment_id: segId }), rows.length, now()).lastInsertRowid);
+    const rows = isTemplate ? templateTargets({ segmentId: segId }) : targets({ onlyNoOrders, segmentId: segId });
+    if (!rows.length) throw new Error(isTemplate ? 'مفيش عملاء واتساب ينفع تتبعتلهم القالب' : 'مفيش عملاء ينفع تتبعتلهم رسالة دلوقتي');
+    const id = Number(q.run('INSERT INTO campaigns(text, only_no_orders, payload, kind, template, total, created_at) VALUES(?,?,?,?,?,?,?)',
+      body || `قالب ${template.name}`, onlyNoOrders ? 1 : 0, JSON.stringify({ segment_id: segId }), isTemplate ? 'template' : 'text',
+      JSON.stringify(isTemplate ? template : {}), rows.length, now()).lastInsertRowid);
     rows.forEach((r, i) => enqueue({ kind: 'campaign', payload: { campaign: id }, conversationId: r.id, delayMs: i * SPACING_MS }));
-    return { id, total: rows.length };
+    return { id, total: rows.length, kind: isTemplate ? 'template' : 'text' };
   });
 }
 
@@ -70,8 +101,15 @@ export function createCampaign({ text, onlyNoOrders = false, segmentId = null })
 export async function sendCampaignMessage({ campaign }, job) {
   if (tenantInfo().status !== 'active') return;
   const c = q.get('SELECT * FROM campaigns WHERE id=?', campaign);
-  let payload = {}; try { payload = JSON.parse(c?.payload || '{}'); } catch { /* */ }
-  if (!c || !targets({ onlyNoOrders: Boolean(c.only_no_orders), conversationId: job.conversation_id, segmentId: payload.segment_id }).length) return;
+  const payload = parseJSON(c?.payload, {});
+  if (!c) return;
+  if (c.kind === 'template') {
+    if (!templateTargets({ conversationId: job.conversation_id }).length) return;
+    const t = parseJSON(c.template, {});
+    await deliverTemplate(job.conversation_id, { name: t.name, language: t.language, params: t.params || [], header_params: t.header_params || [], sender: 'human', meta: { campaign: c.id } });
+    return;
+  }
+  if (!targets({ onlyNoOrders: Boolean(c.only_no_orders), conversationId: job.conversation_id, segmentId: payload.segment_id }).length) return;
   await deliver(job.conversation_id, { text: c.text, sender: 'human', meta: { campaign: c.id } });
 }
 
@@ -83,6 +121,6 @@ export function listCampaigns(limit = 20) {
     const queued = q.get(`SELECT COUNT(*) AS n FROM jobs WHERE kind='campaign' AND status IN ('pending','running') AND json_extract(payload,'$.campaign')=?`, c.id).n;
     const sent = by.sent || 0; const failed = by.failed || 0;
     // اللي اتفحص ساعة الإرسال وطلع مبقاش ينفع (المدة خلصت، اتحوّل لموظف، القناة اتقفلت)
-    return { ...c, sent, failed, queued, skipped: Math.max(0, c.total - sent - failed - queued - (by.pending || 0)) };
+    return { ...c, kind: c.kind || 'text', template: parseJSON(c.template, {}), sent, failed, queued, skipped: Math.max(0, c.total - sent - failed - queued - (by.pending || 0)) };
   });
 }
