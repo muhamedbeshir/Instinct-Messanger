@@ -115,9 +115,12 @@ test('لوحة الأدمن: حفظ المفاتيح مخفية، وجلب ال�
   assert.equal(m.getPlatformSettings().ai.gemini_api_key, 'g-key');
 
   const o = await http_('POST', '/api/admin/ai/models', { provider: 'opencode', api_key: '__set__' });
-  assert.deepEqual(o.data.models.map((x) => x.id), ['claude-haiku-9', 'glm-9']); // من غير المجاني والـ embedding واللي من غير أدوات
+  assert.deepEqual(o.data.models.map((x) => x.id), ['big-free-one', 'claude-haiku-9', 'glm-9', 'x-free']); // من غير الـ embedding واللي من غير أدوات، والمجاني ظاهر
+  assert.equal(o.data.models.find((x) => x.id === 'big-free-one').free, true);
+  assert.equal(o.data.models.find((x) => x.id === 'glm-9').free, false);
   const og = await http_('POST', '/api/admin/ai/models', { provider: 'opencodego', api_key: '__set__' });
-  assert.deepEqual(og.data.models.map((x) => x.id), ['claude-haiku-9', 'glm-go']); // نفس الفلترة للمجاني
+  assert.deepEqual(og.data.models.map((x) => x.id), ['claude-haiku-9', 'glm-go', 'go-free']); // نفس القايمة للمجاني
+  assert.equal(og.data.models.find((x) => x.id === 'go-free').free, true);
   assert.equal(calls.at(-1).path, '/go/v1/models');
   assert.equal(calls.at(-1).headers.authorization, 'Bearer og-key');
   const c = await http_('POST', '/api/admin/ai/models', { provider: 'commandcode' });

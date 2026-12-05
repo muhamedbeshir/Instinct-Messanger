@@ -73,8 +73,8 @@ npm start          # http://localhost:3000
 |---|---|---|
 | Gemini | aistudio.google.com | |
 | Command Code | commandcode.ai | الـ API محتاج باقة أو رصيد |
-| OpenCode | opencode.ai (الدفع حسب الاستخدام) | بيتبعت `x-opencode-session` ثابت لكل محادثة. الموديلات المجانية لبرنامج OpenCode بس. |
-| OpenCode Go | opencode.ai (اشتراك Go / Go Plus / Go Teams) | الطلبات بتروح على `https://opencode.ai/inference/go`، و`x-opencode-session` **إجباري** فيها. |
+| OpenCode | opencode.ai (الدفع حسب الاستخدام) | بيتبعت `x-opencode-session` ثابت لكل محادثة. الموديلات المجانية بتظهر في القايمة (متعلّمة "مجاني")، لكن المجاني في رصيد Console غالبًا محدود أو بيشتغل جوه OpenCode بس. |
+| OpenCode Go | opencode.ai (اشتراك Go / Go Plus / Go Teams) | الطلبات بتروح على `https://opencode.ai/inference/go`، و`x-opencode-session` **إجباري** فيها. باقة Go فيها موديلات مجانية شغالة زي `beam-contributor` و`iceman-contributor-free`. |
 
 - مفتاح العميل الخاص (باقة BYOK) مفتاح Claude، وبيشتغل بس لما المشغّل Claude.
 - لو الموديل مش بيشوف الصور، البوت بيبعتله النص بس.

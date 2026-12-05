@@ -104,9 +104,11 @@ export async function listModels(provider, apiKey) {
     models = (r.data || []).map((m) => ({ id: m.id, name: m.name }));
   } else {
     const r = await get(`${base()}/v1/models`, bearer);
-    // البوت محتاج أدوات، والموديلات المجانية بتشتغل جوه OpenCode بس (من بره بترجع 403)
+    // بنعرض الموديلات المجانية كمان (بيتعلّموا free) لأن Go فيها موديلات مجانية شغالة،
+    // لكن المجاني في رصيد Console غالبًا محدود/بيشتغل جوه OpenCode بس.
     const free = (m) => /-free$/.test(m.id) || (m.cost?.text?.input?.price === 0 && m.cost?.text?.output?.price === 0);
-    models = (r.data || []).filter((m) => (m.type || 'chat') === 'chat' && m.capabilities?.tools?.supported !== false && !free(m)).map((m) => ({ id: m.id, name: m.name }));
+    models = (r.data || []).filter((m) => (m.type || 'chat') === 'chat' && m.capabilities?.tools?.supported !== false)
+      .map((m) => ({ id: m.id, name: m.name, free: free(m) }));
   }
-  return models.map((m) => ({ id: m.id, name: m.name || m.id })).sort((a, b) => a.id.localeCompare(b.id));
+  return models.map((m) => ({ id: m.id, name: m.name || m.id, free: Boolean(m.free) })).sort((a, b) => a.id.localeCompare(b.id));
 }
