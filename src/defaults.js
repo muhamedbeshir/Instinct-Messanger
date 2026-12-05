@@ -31,7 +31,10 @@ export const DEFAULT_SETTINGS = {
     human_takeover_minutes: 60,
     typing_indicator: true,
     max_attempts: 3,
+    language: 'auto', // auto | ar | en
+    abandoned_cart: { enabled: false, minutes: 60, message: 'سيبنا حضرتك تختار 🌷 لسه محتاج مساعدة في اللي في السلة؟' },
     fallback_message: 'معلش حصلت مشكلة بسيطة عندنا. هحوّل حضرتك لحد من الفريق يرد عليك في أقرب وقت 🙏',
+    fallback_message_en: 'Sorry, something went wrong on our side. A team member will get back to you shortly 🙏',
   },
   ai: {
     provider: 'auto', // auto | anthropic | mock
@@ -50,10 +53,14 @@ export const DEFAULT_SETTINGS = {
     ],
     phone_regex: '^01[0125][0-9]{8}$',
     require_confirmation: true,
-    statuses: ['جديد', 'مؤكد', 'تم الشحن', 'تم التسليم', 'ملغي'],
+    statuses: ['جديد', 'مؤكد', 'قيد التجهيز', 'تم الشحن', 'تم التسليم', 'ملغي', 'مرتجع', 'مسترد'],
     default_status: 'جديد',
     number_prefix: 'ORD-',
     next_number: 1001,
+    invoice_prefix: 'INV-',
+    next_invoice: 1001,
+    tax_percent: 0,          // 0 = مفيش ضريبة
+    currency: 'EGP',
     decrement_stock: true,
     payment_methods: [{ name: 'كاش عند الاستلام', instructions: '' }],
   },
@@ -61,7 +68,9 @@ export const DEFAULT_SETTINGS = {
     default_price: 60,
     free_over: 0,
     unknown_governorate: 'ask', // ask = يرجع يسأل العميل | default_price = يطبق السعر الافتراضي
+    integration: { provider: '', api_key: '', base_url: '', tracking_url: '' }, // Bosta أو أي شركة بنفس العقد
   },
+  data: { retention_days: 0 }, // 0 = مفيش حذف تلقائي للرسائل
   discounts: { max_percent_cap: 30 },
   working_hours: {
     enabled: false,
@@ -87,9 +96,12 @@ export const DEFAULT_SETTINGS = {
     notify_customer_on_status: false,
     status_messages: {
       'مؤكد': 'تم تأكيد طلبك رقم {number} ✅ هيتجهز ويتشحن في أقرب وقت.',
+      'قيد التجهيز': 'طلبك رقم {number} بيتجهز حاليًا 📦',
       'تم الشحن': 'طلبك رقم {number} اتشحن 🚚 المندوب هيتواصل معاك قريب.',
       'تم التسليم': 'شكرًا لتعاملك معانا 🌷 نتمنى الطلب {number} يعجبك!',
       'ملغي': 'تم إلغاء طلبك رقم {number}. لو محتاج أي مساعدة احنا موجودين.',
+      'مرتجع': 'تم تسجيل مرتجع على طلبك رقم {number}.',
+      'مسترد': 'تم استرداد مبلغ من طلبك رقم {number}.',
     },
   },
   channels: {
@@ -97,6 +109,9 @@ export const DEFAULT_SETTINGS = {
     graph_version: DEFAULT_GRAPH_VERSION,
     verify_code: '',
     app_secret: '',
+    menu: { enabled: false, items: [] },            // [{title, payload}]
+    ice_breakers: { enabled: false, items: [] },    // [{question, payload}]
+    quick_replies: [],                              // [{title, payload}]
     messenger: { enabled: false, page_access_token: '' },
     instagram: { enabled: false, access_token: '' },
     whatsapp: { enabled: false, phone_number_id: '', access_token: '' },

@@ -188,7 +188,76 @@ CREATE TABLE IF NOT EXISTS campaigns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   text TEXT NOT NULL,
   only_no_orders INTEGER DEFAULT 0,
+  payload TEXT DEFAULT '{}',           -- kept for backward compatibility (segment id etc.)
   total INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+-- تاجات/تصنيفات المحادثات
+CREATE TABLE IF NOT EXISTS labels (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  color TEXT DEFAULT '#5b6b8c',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS conversation_labels (
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+  PRIMARY KEY (conversation_id, label_id)
+);
+
+-- ردود جاهزة للموظفين
+CREATE TABLE IF NOT EXISTS canned_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  shortcut TEXT DEFAULT '',
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- إشعارات داخل اللوحة (user_id = NULL يعني لكل الفريق)
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  kind TEXT DEFAULT 'info',
+  title TEXT NOT NULL,
+  body TEXT DEFAULT '',
+  link TEXT DEFAULT '',
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(read_at, user_id);
+
+-- كوبونات خصم
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL DEFAULT 'percent',   -- percent | fixed
+  value REAL NOT NULL DEFAULT 0,
+  min_total REAL DEFAULT 0,
+  max_uses INTEGER DEFAULT 0,             -- 0 = غير محدود
+  uses INTEGER DEFAULT 0,
+  expires_at INTEGER DEFAULT 0,           -- 0 = بدون انتهاء
+  active INTEGER DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+-- استرداد/مرتجع على أوردر
+CREATE TABLE IF NOT EXISTS order_refunds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  amount REAL NOT NULL DEFAULT 0,
+  reason TEXT DEFAULT '',
+  restock INTEGER DEFAULT 0,
+  actor TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+-- شرائح عملاء للحملات
+CREATE TABLE IF NOT EXISTS segments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  rules TEXT DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
 
@@ -197,6 +266,19 @@ CREATE TABLE IF NOT EXISTS campaigns (
 /* أعمدة اتضافت بعد أول إصدار: CREATE TABLE IF NOT EXISTS مبيعدلش جدول موجود */
 const NEW_COLUMNS = [
   ['products', 'image_options', "TEXT DEFAULT '{}'"], // { رابط الصورة: اللون/الاختيار اللي بتوضحه }
+  ['conversations', 'assigned_to', 'INTEGER'],
+  ['conversations', 'assigned_at', 'INTEGER DEFAULT 0'],
+  ['conversations', 'labels', "TEXT DEFAULT '[]'"], // kept in sync with conversation_labels (UI cache)
+  ['orders', 'tracking_number', "TEXT DEFAULT ''"],
+  ['orders', 'shipping_company', "TEXT DEFAULT ''"],
+  ['orders', 'shipped_at', 'INTEGER DEFAULT 0'],
+  ['orders', 'delivered_at', 'INTEGER DEFAULT 0'],
+  ['orders', 'returned_at', 'INTEGER DEFAULT 0'],
+  ['orders', 'refund_total', 'REAL DEFAULT 0'],
+  ['orders', 'tax', 'REAL DEFAULT 0'],
+  ['orders', 'currency', "TEXT DEFAULT ''"],
+  ['orders', 'invoice_no', "TEXT DEFAULT ''"],
+  ['campaigns', 'payload', "TEXT DEFAULT '{}'"],
 ];
 function addMissingColumns(d) {
   for (const [table, column, type] of NEW_COLUMNS) {
@@ -309,9 +391,11 @@ export const JSON_COLS = {
   categories: ['required_fields'],
   products: ['images', 'attributes', 'image_options'],
   sources: ['mapping'],
-  conversations: ['cart', 'customer', 'discount', 'state'],
+  conversations: ['cart', 'customer', 'discount', 'state', 'labels'],
   messages: ['attachments', 'meta'],
   orders: ['extra', 'items', 'discount_info'],
+  campaigns: ['payload'],
+  segments: ['rules'],
 };
 export function hydrate(table, row) {
   if (!row) return row;

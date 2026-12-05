@@ -1,4 +1,5 @@
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { ROOT, PORT, HOST, DATA_DIR } from './config.js';
@@ -9,6 +10,8 @@ import * as auth from './auth.js';
 import { authRouter } from './routes/auth.js';
 import { admin } from './routes/admin.js';
 import { api } from './routes/api.js';
+import { publicApi } from './public_api.js';
+import { startMaintenance } from './maintenance.js';
 import { registerHandler, startWorker, queueStats } from './queue.js';
 import { respond, replyFailed } from './ai/agent.js';
 import { platformAiStatus } from './ai/config.js';
@@ -21,17 +24,44 @@ import { startSourceScheduler } from './importer.js';
 import { getOrder } from './orders.js';
 import { tenantBySlug, tenantInfo, metaConfig, tenantForLink } from './platform.js';
 
+/** ضغط gzip من غير مكتبات خارجية (بيسيب SSE والأجسام الصغيرة) */
+function gzip(req, res, next) {
+  if (!/gzip/i.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const chunks = [];
+  const write = res.write.bind(res); const end = res.end.bind(res);
+  res.write = (chunk, enc, cb) => { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, enc)); if (cb) cb(); return true; };
+  res.end = (chunk, enc, cb) => {
+    if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, enc));
+    const body = Buffer.concat(chunks);
+    const type = String(res.getHeader('Content-Type') || '');
+    if (res.getHeader('Content-Encoding') || body.length < 1024 || /event-stream/.test(type) || !/json|text|javascript|css|svg|html|xlsx|csv/i.test(type)) {
+      res.write = write; res.end = end; return end(body, enc, cb);
+    }
+    zlib.gzip(body, (err, buf) => {
+      res.write = write; res.end = end;
+      if (err) return end(body, enc, cb);
+      res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Vary', 'Accept-Encoding'); res.setHeader('Content-Length', buf.length);
+      end(buf, null, cb);
+    });
+    return res;
+  };
+  next();
+}
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(gzip);
   app.use((req, res, next) => {
-    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Cross-Origin-Opener-Policy': 'same-origin' });
+    if (process.env.NODE_ENV === 'production') res.set('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
     next();
   });
   app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.use('/api/v1', publicApi()); // واجهة برمجية للعملاء بمفتاح API
 
   // صور المنتجات: عامة (ميتا لازم توصلها) لكن كل عميل في مجلده
   app.get('/media/:tid/:file', (req, res) => {
@@ -110,6 +140,14 @@ export function registerJobs() {
   registerHandler('order_notify', (p) => notifyOrder(p));
   registerHandler('order_export', (p) => exportOrder(p), { onFail: (p) => alertOwner(`⚠️ تعذّر إرسال الأوردر ${getOrder(p.order_id)?.number} للـ webhook/الشيت. تقدر تعيد المحاولة من صفحة الطلبات.`) });
   registerHandler('alert_owner', (p) => alertOwner(p.text));
+  registerHandler('cart_nudge', async (p) => {
+    const conv = q.get('SELECT * FROM conversations WHERE id=?', p.conversation_id);
+    if (!conv || conv.bot_paused || conv.needs_human) return;
+    const cart = (() => { try { return JSON.parse(conv.cart || '[]'); } catch { return []; } })();
+    if (!cart.length) return;
+    const text = getSetting('bot.abandoned_cart.message', '');
+    if (text) await deliver(p.conversation_id, { text, sender: 'bot' });
+  });
   registerHandler('status_notify', async (p) => {
     const o = getOrder(p.order_id);
     const tpl = getSetting('notifications.status_messages', {})[o?.status];
@@ -126,6 +164,7 @@ if (entry && import.meta.url === pathToFileURL(entry).href) {
   startWorker();
   startSourceScheduler();
   startTokenScheduler();
+  startMaintenance();
   createApp().listen(PORT, HOST, () => {
     logger.info('server', `شغال على http://localhost:${PORT}  (بيانات: ${DATA_DIR})`);
     const ai = platformAiStatus();

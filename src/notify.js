@@ -36,3 +36,11 @@ export async function exportOrder({ order_id }) {
   await post(url, { ...orderPayload(o), secret: secret || undefined }, secret ? { 'x-webhook-secret': secret } : {});
   q.run('UPDATE orders SET exported=1 WHERE id=?', o.id);
 }
+
+/** حدث إضافي للـ webhook (order.updated / order.refunded) — نفس العقد */
+export async function webhookEvent(event, order) {
+  const url = getSetting('notifications.order_webhook_url');
+  if (!order || !url) return;
+  const secret = getSetting('notifications.order_webhook_secret');
+  await post(url, { ...orderPayload(order), event, secret: secret || undefined }, secret ? { 'x-webhook-secret': secret } : {});
+}

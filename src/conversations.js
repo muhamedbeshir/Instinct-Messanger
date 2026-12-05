@@ -77,13 +77,16 @@ export function listMessages(conversationId, { limit = 200, afterId = 0 } = {}) 
   return hydrateAll('messages', rows);
 }
 
-export function listConversations({ limit = 100, filter = '' } = {}) {
-  let where = '';
-  if (filter === 'needs_human') where = 'WHERE c.needs_human=1';
-  else if (filter === 'paused') where = 'WHERE c.bot_paused=1';
+export function listConversations({ limit = 100, filter = '', assigned = '' } = {}) {
+  const where = [];
+  if (filter === 'needs_human') where.push('c.needs_human=1');
+  else if (filter === 'paused') where.push('c.bot_paused=1');
+  if (assigned === 'none') where.push('c.assigned_to IS NULL');
+  else if (Number(assigned)) where.push('c.assigned_to=?');
+  const args = assigned === 'none' ? [] : Number(assigned) ? [Number(assigned)] : [];
   const rows = q.all(`SELECT c.*, (SELECT text FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_text,
       (SELECT COUNT(*) FROM orders o WHERE o.conversation_id=c.id) AS orders_count
-    FROM conversations c ${where} ORDER BY c.last_message_at DESC LIMIT ?`, limit);
+    FROM conversations c ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY c.last_message_at DESC LIMIT ?`, ...args, limit);
   return hydrateAll('conversations', rows);
 }
 

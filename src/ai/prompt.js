@@ -74,6 +74,7 @@ export function buildSystem(conv, lastCustomerText = '', { redact = false } = {}
     `# Current sales mode: ${mode.name}\n${mode.instructions || ''}\n`
       + `Orders allowed: ${mode.take_orders ? 'yes' : 'NO - do not take orders now'}. Upselling allowed: ${mode.allow_upsell ? 'yes (one complementary suggestion at most)' : 'no'}. `
       + `Retention discount allowed: ${mode.allow_retention_discount ? 'yes, only through check_discounts/apply_discount' : 'no'}.`,
+    `# Language\n${s.bot.language === 'en' ? 'Always reply in English.' : s.bot.language === 'ar' ? 'Always reply in Egyptian Arabic, even if the customer writes in another language.' : 'Mirror the customer language: Egyptian Arabic by default, English if they write in English.'}`,
     `# Catalog categories and category rules\n${categoriesBlock()}`,
   ].join('\n\n');
 

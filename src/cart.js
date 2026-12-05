@@ -4,6 +4,7 @@ import { getConversation, saveConversation, withTransaction } from './conversati
 import { getProduct, getCategory, inStock, invalidateProducts } from './catalog.js';
 import { quote } from './shipping.js';
 import { amountFor, bestAutoRule } from './discounts.js';
+import { findCoupon, couponAsRule, redeemCoupon } from './coupons.js';
 import { normalizeAr, toLatinDigits, now, money } from './util.js';
 import { emit } from './events.js';
 import { enqueue } from './queue.js';
@@ -96,11 +97,26 @@ export function computeTotals(conv) {
     const freeOver = Number(getSetting('shipping.free_over', 0));
     if (freeOver > 0 && afterDiscount >= freeOver) { shipping = 0; free = true; }
   }
+  const taxPercent = Number(getSetting('orders.tax_percent', 0)) || 0;
+  const tax = taxPercent > 0 ? round2(((afterDiscount + (shipping || 0)) * taxPercent) / 100) : 0;
   return {
     subtotal, discount_amount, discount: best, shipping, shipping_known: sq?.known === true, shipping_eta: sq?.eta || '', free_shipping: free,
-    total: round2(afterDiscount + (shipping || 0)),
+    tax, tax_percent: taxPercent,
+    total: round2(afterDiscount + (shipping || 0) + tax),
     total_note: shipping === null ? 'الإجمالي بدون الشحن (المحافظة لسه ما اتحددتش)' : undefined,
   };
+}
+
+/** تطبيق كوبون على سلة المحادثة (بيرجع خطأ واضح لو مش صالح) */
+export function applyCoupon(convId, code) {
+  const conv = getConversation(convId);
+  if (!conv.cart.length) return { error: 'السلة فاضية.' };
+  const c = findCoupon(code);
+  if (!c) return { error: 'الكوبون ده مش صالح أو منتهي.' };
+  const subtotal = round2(conv.cart.reduce((s, l) => s + l.unit_price * l.qty, 0));
+  if (c.min_total > 0 && subtotal < c.min_total) return { error: `الكوبون يبدأ من ${c.min_total}` };
+  saveConversation(convId, { discount: { ...couponAsRule(c), name: `كوبون ${c.code}` } });
+  return { ok: true, code: c.code, cart: viewCart(convId) };
 }
 
 export function viewCart(convId) {
@@ -164,7 +180,8 @@ export function orderSummary(convId) {
   const summary = {
     items: cart.items.map(({ name, options, qty, unit_price, line_total }) => ({ name, options, qty, unit_price, line_total })),
     subtotal: cart.subtotal, discount: cart.discount ? { name: cart.discount.name, amount: cart.discount_amount } : null,
-    shipping: cart.shipping, shipping_eta: cart.shipping_eta || undefined, free_shipping: cart.free_shipping, total: cart.total,
+    shipping: cart.shipping, shipping_eta: cart.shipping_eta || undefined, free_shipping: cart.free_shipping, tax: cart.tax, total: cart.total,
+    currency: getSetting('orders.currency', 'EGP'),
     customer: labels, payment_methods: getSetting('orders.payment_methods', []).map((p) => p.name),
     missing_fields: missing.map((m) => m.label),
   };
@@ -198,16 +215,18 @@ export function createOrder(convId, { notes = '', payment_method = '' } = {}) {
       }
       const s = getSettings().orders;
       const number = `${s.number_prefix}${s.next_number}`;
-      updateSettings({ orders: { next_number: s.next_number + 1 } });
+      const invoiceNo = `${s.invoice_prefix || 'INV-'}${s.next_invoice || 1001}`;
+      updateSettings({ orders: { next_number: s.next_number + 1, next_invoice: Number(s.next_invoice || 1001) + 1 } });
       const c = conv.customer;
       const extra = { ...c }; for (const k of ['name', 'phone', 'governorate', 'address']) delete extra[k];
       const t = now();
-      const r = q.run(`INSERT INTO orders(number,conversation_id,channel,customer_name,phone,governorate,address,extra,items,subtotal,discount_total,discount_info,shipping,total,payment_method,status,notes,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        number, convId, conv.channel, c.name || conv.display_name || '', c.phone || '', c.governorate || '', c.address || '', JSON.stringify(extra),
+      const r = q.run(`INSERT INTO orders(number,invoice_no,conversation_id,channel,customer_name,phone,governorate,address,extra,items,subtotal,discount_total,discount_info,shipping,tax,total,currency,payment_method,status,notes,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        number, invoiceNo, convId, conv.channel, c.name || conv.display_name || '', c.phone || '', c.governorate || '', c.address || '', JSON.stringify(extra),
         JSON.stringify(cartView.items.map(({ product_id, name, options, qty, unit_price, line_total }) => ({ product_id, name, options, qty, unit_price, line_total }))),
-        cartView.subtotal, cartView.discount_amount, JSON.stringify(cartView.discount), cartView.shipping, cartView.total,
+        cartView.subtotal, cartView.discount_amount, JSON.stringify(cartView.discount), cartView.shipping, cartView.tax || 0, cartView.total, s.currency || 'EGP',
         payment_method || getSetting('orders.payment_methods.0.name', ''), s.default_status, String(notes || ''), t, t);
+      if (conv.discount?.coupon_id) redeemCoupon(conv.discount.coupon_id);
       if (getSetting('orders.decrement_stock', true)) {
         for (const l of conv.cart) q.run('UPDATE products SET stock = stock - ? WHERE id=? AND stock IS NOT NULL', l.qty, l.product_id);
         invalidateProducts();

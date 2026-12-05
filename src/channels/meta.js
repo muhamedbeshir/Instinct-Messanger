@@ -30,7 +30,7 @@ async function call(url, token, body) {
 }
 
 /** `messagingType` (ماسنجر): RESPONSE للرد على العميل، UPDATE لرسالة إحنا اللي بادئينها (إعادة المراسلة) */
-export async function sendText(conv, text, { messagingType = 'RESPONSE' } = {}) {
+export async function sendText(conv, text, { messagingType = 'RESPONSE', quickReplies = [] } = {}) {
   const token = tokenFor(conv.channel);
   if (!token) throw new Error(`قناة ${conv.channel} مش متوصلة (مفيش Access Token)`);
   if (conv.channel === 'whatsapp') {
@@ -38,8 +38,28 @@ export async function sendText(conv, text, { messagingType = 'RESPONSE' } = {}) 
     const d = await call(graph(`/${id}/messages`), token, { messaging_product: 'whatsapp', to: conv.external_id, type: 'text', text: { body: text, preview_url: true } });
     return d.messages?.[0]?.id || null;
   }
-  const d = await call(graph('/me/messages'), token, { recipient: { id: conv.external_id }, messaging_type: messagingType, message: { text } });
+  const message = { text };
+  // أزرار سريعة على ماسنجر/إنستجرام (الواتساب ليه شكله المختلف ومش مدعوم هنا)
+  if (quickReplies?.length) message.quick_replies = quickReplies.slice(0, 13).map((q) => ({ content_type: 'text', title: String(q.title || '').slice(0, 20), payload: String(q.payload || q.title || '').slice(0, 1000) }));
+  const d = await call(graph('/me/messages'), token, { recipient: { id: conv.external_id }, messaging_type: messagingType, message });
   return d.message_id || null;
+}
+
+/** مزامنة القائمة الثابتة و ice breakers مع ميتا (مرة واحدة لكل صفحة) */
+export async function syncMessengerProfile() {
+  const s = getSetting('channels');
+  const token = s.messenger?.page_access_token;
+  if (!token) throw new Error('اربط ماسنجر الأول (مفيش Page Access Token)');
+  const body = {};
+  if (s.menu?.enabled) {
+    body.persistent_menu = [{ locale: 'default', composer_input_disabled: false, call_to_actions: (s.menu.items || []).slice(0, 3).map((i) => ({ type: 'postback', title: String(i.title || '').slice(0, 30), payload: String(i.payload || i.title || '').slice(0, 1000) })) }];
+  }
+  if (s.ice_breakers?.enabled) {
+    body.ice_breakers = [{ locale: 'default', call_to_actions: (s.ice_breakers.items || []).slice(0, 4).map((i) => ({ question: String(i.question || '').slice(0, 80), payload: String(i.payload || i.question || '').slice(0, 1000) })) }];
+  }
+  if (!Object.keys(body).length) throw new Error('فعّل القائمة أو الأسئلة الأول');
+  await call(graph('/me/messenger_profile'), token, body);
+  return { ok: true, synced: Object.keys(body) };
 }
 
 /** `file` (ماسنجر بس): الصورة بتترفع لميتا مع الرسالة بدل ما ميتا تنزّلها من `url` */

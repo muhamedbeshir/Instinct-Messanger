@@ -14,9 +14,10 @@ const kpi = (label, value, { cls = '', href = '' } = {}) => {
 
 /* ---------- نظرة عامة ---------- */
 pages.home = async (el) => {
-  const [s, reqs] = await Promise.all([get('/admin/stats'), get('/admin/upgrade-requests')]);
+  const [s, reqs, notes] = await Promise.all([get('/admin/stats'), get('/admin/upgrade-requests'), get('/admin/notifications')]);
   const list = (rows, none) => (rows.length ? `<div class="list">${rows.join('')}</div>` : empty(none));
   el.innerHTML = head('نظرة عامة', { sub: `طلبات ترقية مستنية: <b>${reqs.length}</b>. اشتراكات بتنتهي قريب: <b>${s.expiring_soon.length}</b>.`, actions: '<a class="btn" href="#/tenants">المتاجر</a>' })
+  + (notes.unread ? `<div class="note warn"><b>${notes.unread} تنبيه جديد:</b> ${esc(notes.rows[0]?.title || '')} <button class="ghost small" id="rdnotes">تحديد كمقروء</button></div>` : '')
   + `<div class="kpis" style="--cols:4;--cols-m:4">
     ${kpi('المتاجر', s.tenants_total, { href: '#/tenants' })}
     ${kpi('فعّالة', s.by_status.active || 0)}
@@ -34,6 +35,7 @@ pages.home = async (el) => {
     <section class="card"><h2>توزيع الباقات</h2>${list(Object.entries(s.by_plan).map(([k, v]) => `<div class="li"><span>${esc(k)}</span><b class="num">${v}</b></div>`), 'مفيش متاجر لسه.')}</section>
   </div>`;
   $$('[data-dis]', el).forEach((b) => { b.onclick = async () => { await post(`/admin/upgrade-requests/${b.dataset.dis}/dismiss`); pages.home(el); }; });
+  $('#rdnotes')?.addEventListener('click', async () => { await post('/admin/notifications/read'); pages.home(el); });
 };
 
 /* ---------- العملاء ---------- */
@@ -80,7 +82,7 @@ async function tenantPage(el, id) {
     <div class="card"><h2>تسجيل دفعة</h2><div class="fields"><div><label for="pa">المبلغ</label><input id="pa" type="number"></div><div><label for="pm">الوسيلة</label><input id="pm" placeholder="InstaPay / فودافون كاش"></div><div><label for="pr">مرجع</label><input id="pr"></div><div><label for="pmo">عدد الشهور</label><input id="pmo" type="number" value="1" min="1"></div></div>
     <div class="hint">بيمدّد الاشتراك بعدد الشهور، وبيفعّل الحساب، وبيضبط الباقة المختارة فوق.</div><div class="modal__foot"><button id="pay" class="ghost">سجّل ومدّد</button></div></div></div>
   </div>
-  ${t.payments.length ? section('المدفوعات', table('<th>التاريخ</th><th class="end">المبلغ</th><th>الوسيلة</th><th>المرجع</th><th class="end">الشهور</th>', t.payments.map((p) => `<tr><td>${day(p.created_at)}</td><td class="end"><b>${fmt(p.amount)}</b> ${esc(p.currency)}</td><td>${esc(p.method)}</td><td>${esc(p.reference)}</td><td class="end" data-label="الشهور">${p.months}</td></tr>`), '')) : ''}
+  ${t.payments.length ? section('المدفوعات', table('<th>التاريخ</th><th class="end">المبلغ</th><th>الوسيلة</th><th>المرجع</th><th class="end">الشهور</th><th>الفاتورة</th>', t.payments.map((p) => `<tr><td>${day(p.created_at)}</td><td class="end"><b>${fmt(p.amount)}</b> ${esc(p.currency)}${p.tax ? `<div class="sub">ضريبة ${fmt(p.tax)}</div>` : ''}</td><td>${esc(p.method)}</td><td>${esc(p.reference)}</td><td class="end" data-label="الشهور">${p.months}</td><td><a class="ghost small btn" href="/api/admin/payments/${p.id}/invoice" target="_blank" rel="noopener">${esc(p.invoice_no || 'فاتورة')}</a></td></tr>`), '')) : ''}
   ${section('المستخدمين', table('<th>الإيميل</th><th>الدور</th><th>آخر دخول</th><th></th>', t.users.map((x) => `<tr><td class="full"><bdi dir="ltr">${esc(x.email)}</bdi></td><td>${x.role === 'owner' ? 'مالك' : 'موظف'}${x.active ? '' : ' <span class="tag bad">معطّل</span>'}</td><td class="muted num" data-label="آخر دخول">${when(x.last_login)}</td><td class="full"><div class="actions"><button class="ghost small" data-pw="${x.id}">كلمة سر جديدة</button><button class="ghost small" data-tg="${x.id}" data-a="${x.active ? 0 : 1}">${x.active ? 'تعطيل' : 'تفعيل'}</button></div></td></tr>`), 'مفيش مستخدمين.'))}
   ${section('سجل الإجراءات', table('', t.audit.map((a) => `<tr><td class="muted num">${when(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td class="muted full" dir="auto">${esc(a.detail)}</td></tr>`), 'لسه مفيش إجراءات.'))}`;
   const toMs = (v) => (v ? new Date(v + 'T23:59:59').getTime() : null);
@@ -131,6 +133,7 @@ pages.settings = async (el) => {
     <div id="a_mw"><label for="a_m">الموديل</label><div class="row"><input id="a_m" dir="ltr" value="${esc(ai.model)}" style="flex:1"><button type="button" class="ghost" id="a_f">هات الموديلات</button></div><select id="a_ml" dir="ltr" aria-label="قايمة الموديلات" hidden></select><div style="margin-top:8px"><button type="button" class="ghost" id="a_test">جرّب الرد</button><div class="hint" id="a_res" role="status" dir="auto">بيبعت رسالة صغيرة بالمشغّل والمفتاح والموديل اللي فوق، من غير حفظ.</div></div></div>
     <div class="fields"><div><label for="a_t">أقصى طول رد (tokens)</label><input id="a_t" type="number" value="${ai.max_tokens}"></div><div><label for="a_o">مهلة الرد (ms)</label><input id="a_o" type="number" value="${ai.timeout_ms}"></div></div>
     <label class="chk"><input type="checkbox" id="a_mock" ${ai.allow_mock ? 'checked' : ''}> اسمح بالوضع التجريبي في الإنتاج (مش مفضّل: بيرد برد مبسّط على عملاء حقيقيين)</label>`)
+  + group('الفواتير وفترة السماح', 'بتتحكم في فواتير الاشتراكات والضريبة، وعدد الأيام بعد انتهاء الاشتراك قبل ما البوت يقف.', `<div class="fields"><div><label for="b_g">أيام السماح بعد انتهاء الاشتراك</label><input id="b_g" type="number" min="0" value="${s.billing?.grace_days ?? 3}"></div><div><label for="b_t">الضريبة على الاشتراك (%)</label><input id="b_t" type="number" min="0" step="any" value="${s.billing?.tax_percent ?? 0}"></div><div><label for="b_p">بداية رقم الفاتورة</label><input id="b_p" dir="ltr" value="${esc(s.billing?.invoice_prefix || 'INV-')}"></div><div><label for="b_n">رقم الفاتورة الجاي</label><input id="b_n" type="number" value="${s.billing?.next_invoice ?? 1001}"></div></div><div class="hint">أيام الاحتفاظ ببيانات العملاء على مستوى المنصة (0 = بدون حذف) — كل متجر يقدر يعدّلها من إعداداته كمان.</div><div class="fields"><div><label for="b_r">الاحتفاظ بالبيانات (أيام)</label><input id="b_r" type="number" min="0" value="${s.data?.retention_days ?? 0}"></div></div>`)
   + group('الربط المركزي مع ميتا', 'تطبيق ميتا واحد للمنصة كلها، والعميل بيربط بزرار واحد من غير ما يعمل تطبيق. محتاج تطبيق معتمد (Tech Provider و App Review). من غير القيم دي العملاء بيستخدموا الربط اليدوي.',
     `<div class="fields two"><div><label for="m_i">App ID</label><input id="m_i" dir="ltr" value="${esc(s.meta.app_id)}"></div><div><label for="m_s">App Secret</label><input id="m_s" type="password" dir="ltr" autocomplete="new-password" value="${s.meta.app_secret === '__set__' ? '__set__' : ''}" placeholder="${s.meta.app_secret === '__set__' ? 'محفوظ' : ''}"></div>
     <div><label for="m_w">Config ID لواتساب (Embedded Signup)</label><input id="m_w" dir="ltr" value="${esc(s.meta.config_id_whatsapp)}"></div><div><label for="m_m">Config ID لماسنجر وإنستجرام</label><input id="m_m" dir="ltr" value="${esc(s.meta.config_id_messenger)}"></div></div>
@@ -186,6 +189,7 @@ pages.settings = async (el) => {
     const v = (i) => $(i, el);
     const keys = Object.fromEntries(AI_PROVIDERS.map(([id, , f]) => [f, v(`#a_k_${id}`).value.trim()]).filter(([, k]) => k && k !== '__set__'));
     await put('/admin/settings', { ai: { provider: v('#a_p').value, model: v('#a_m').value.trim(), ...keys, max_tokens: Number(v('#a_t').value), timeout_ms: Number(v('#a_o').value), allow_mock: v('#a_mock').checked },
+      billing: { grace_days: Number(v('#b_g').value), tax_percent: Number(v('#b_t').value), invoice_prefix: v('#b_p').value.trim(), next_invoice: Number(v('#b_n').value) }, data: { retention_days: Number(v('#b_r').value) },
       meta: { app_id: v('#m_i').value.trim(), ...(v('#m_s').value && v('#m_s').value !== '__set__' ? { app_secret: v('#m_s').value.trim() } : {}), config_id_whatsapp: v('#m_w').value.trim(), config_id_messenger: v('#m_m').value.trim() },
       brand: { name: v('#b_n').value }, signup: { open: v('#s_o').checked, default_plan: v('#s_p').value }, public_url: v('#pu').value.trim(), support: { email: v('#su_e').value, whatsapp: v('#su_w').value }, payment_instructions: v('#pi').value, announcement: { text: v('#an_t').value, level: v('#an_l').value } });
     toast('اتحفظ'); pages.settings(el);

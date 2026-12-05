@@ -36,7 +36,7 @@ async function transmit(conv, msg) {
   }
   // رسالة الحملة إحنا اللي بادئينها: ماسنجر ليه نوع مختلف عن الرد (إنستجرام زي ما هو)
   const proactive = conv.channel === 'messenger' && msg.meta?.campaign;
-  return meta.sendText(conv, msg.text, proactive ? { messagingType: 'UPDATE' } : undefined);
+  return meta.sendText(conv, msg.text, { ...(proactive ? { messagingType: 'UPDATE' } : {}), quickReplies: msg.meta?.quick_replies || [] });
 }
 
 /** صورة فشل إرسالها نهائيًا ما تتحسبش "اتبعتت"، عشان البوت يقدر يبعتها تاني لما العميل يطلبها */
@@ -63,13 +63,15 @@ async function sendOne(conv, { text = '', attachments = [], sender, metaInfo }) 
 }
 
 /** يبعت للعميل: صور الأول ثم النص (مقسّم حسب حد القناة) */
-export async function deliver(convId, { text = '', images = [], sender = 'bot', meta: metaInfo } = {}) {
+export async function deliver(convId, { text = '', images = [], sender = 'bot', meta: metaInfo, quickReplies = [] } = {}) {
   const conv = getConversation(convId);
   const results = [];
   for (const img of images) results.push(await sendOne(conv, { text: img.caption || '', attachments: [{ type: 'image', url: img.url }], sender }));
   const chunks = text ? splitText(plainText(text), LIMITS[conv.channel] || 1900) : [];
   for (let i = 0; i < chunks.length; i++) {
-    results.push(await sendOne(conv, { text: chunks[i], sender, metaInfo: i === chunks.length - 1 ? metaInfo : undefined }));
+    const last = i === chunks.length - 1;
+    const extra = last ? { ...(metaInfo || {}), ...(quickReplies.length ? { quick_replies: quickReplies } : {}) } : (metaInfo || undefined);
+    results.push(await sendOne(conv, { text: chunks[i], sender, metaInfo: extra }));
   }
   return results;
 }

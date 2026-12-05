@@ -8,7 +8,11 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test:live": "node --disable-warning=ExperimentalWarning --test test/live/*.test.js",
+    "lint": "node scripts/lint.mjs",
+    "load": "node scripts/load.mjs",
+    "audit": "npm audit --omit=dev"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.40.0",

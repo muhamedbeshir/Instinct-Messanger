@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import * as auth from '../auth.js';
 import {
   pq, listPlans, getPlan, savePlan, getPlatformSettings, setPlatformSettings, tenantInfo, tenantById, invalidateTenant, deleteTenantRecord,
-  createTenant, usageOf, periodKey, audit, allTenantIds, metaConfig,
+  createTenant, usageOf, periodKey, audit, allTenantIds, metaConfig, pnotify, nextInvoiceNo,
 } from '../platform.js';
+import { paymentInvoiceHtml } from '../invoices.js';
 import { runInTenant, tenantDir } from '../tenancy.js';
 import { q, closeTenantDb, openTenantDb, updateSettings } from '../db.js';
 import { queueStats } from '../queue.js';
@@ -107,13 +108,28 @@ admin.post('/tenants/:id/payments', (req, res) => {
   const plan = getPlan(Number(b.plan_id) || t.plan_id);
   const base = Math.max(now(), t.paid_until || 0);
   const until = base + months * 30 * DAY;
-  pq.run('INSERT INTO payments(tenant_id,plan_id,amount,currency,method,reference,note,months,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-    t.id, plan.id, Number(b.amount) || 0, plan.currency, String(b.method || ''), String(b.reference || ''), String(b.note || ''), months, req.auth.userId, now());
+  const amount = Number(b.amount) || 0;
+  const taxPercent = Number(getPlatformSettings().billing?.tax_percent) || 0;
+  const tax = Math.round(amount * taxPercent) / 100;
+  const invoiceNo = nextInvoiceNo();
+  pq.run('INSERT INTO payments(tenant_id,plan_id,amount,currency,method,reference,note,months,recorded_by,created_at,invoice_no,tax) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    t.id, plan.id, amount, plan.currency, String(b.method || ''), String(b.reference || ''), String(b.note || ''), months, req.auth.userId, now(), invoiceNo, tax);
   pq.run('UPDATE tenants SET plan_id=?, paid_until=?, status=? WHERE id=?', plan.id, until, 'active', t.id);
   pq.run(`UPDATE upgrade_requests SET status='done' WHERE tenant_id=? AND status='open'`, t.id);
-  invalidateTenant(t.id); audit(actor(req), t.id, 'payment.record', { amount: b.amount, months, plan: plan.slug });
+  invalidateTenant(t.id); audit(actor(req), t.id, 'payment.record', { amount, months, plan: plan.slug, invoice_no: invoiceNo });
+  pnotify({ tenantId: t.id, kind: 'billing', title: `دفعة ${amount} من ${t.name}`, body: `${months} شهر — ${plan.name}`, link: `/admin/#/tenants/${t.id}` });
   res.json(tenantRow(tenantById(t.id)));
 });
+admin.get('/payments/:id/invoice', (req, res) => {
+  const p = pq.get('SELECT * FROM payments WHERE id=?', Number(req.params.id));
+  if (!p) return res.status(404).json({ error: 'مش موجودة' });
+  res.type('text/html; charset=utf-8').send(paymentInvoiceHtml({ tenant: tenantById(p.tenant_id), payment: p, plan: getPlan(p.plan_id) }));
+});
+admin.get('/notifications', (req, res) => {
+  const rows = pq.all('SELECT * FROM pnotifications ORDER BY id DESC LIMIT 60');
+  res.json({ rows, unread: pq.get('SELECT COUNT(*) AS n FROM pnotifications WHERE read_at IS NULL').n });
+});
+admin.post('/notifications/read', (req, res) => { pq.run('UPDATE pnotifications SET read_at=? WHERE read_at IS NULL', now()); res.json({ ok: true }); });
 admin.post('/users/:id/password', (req, res) => {
   const u = pq.get('SELECT * FROM users WHERE id=?', req.params.id); if (!u) return res.status(404).json({ error: 'مش موجود' });
   try { auth.setUserPassword(u.id, req.body?.password); audit(actor(req), u.tenant_id, 'user.password_reset', u.email); res.json({ ok: true }); } catch (e) { res.status(400).json({ error: e.message }); }

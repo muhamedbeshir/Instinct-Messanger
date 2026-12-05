@@ -142,7 +142,10 @@ export async function respond(convId) {
 
   if (!result.text && !ctx.outbox.length) throw new Error('AI returned an empty reply');
   markUsed(knowledgeIds);
-  await deliver(convId, { text: result.text, images: ctx.outbox, meta: { trace, provider, usage: result.usage } });
+  const quick = getSetting('channels.quick_replies', []);
+  const sendQuick = quick.length && !conv.state?.quick_replies_sent;
+  await deliver(convId, { text: result.text, images: ctx.outbox, meta: { trace, provider, usage: result.usage }, ...(sendQuick ? { quickReplies: quick } : {}) });
+  if (sendQuick) saveConversation(convId, { state: { ...conv.state, quick_replies_sent: true } });
   markDone();
   track({ ai_replies: 1, input_tokens: result.usage?.input, output_tokens: result.usage?.output });
 

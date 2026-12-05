@@ -3,6 +3,7 @@ import { searchProducts, getProduct, publicProduct, photoOptions, optionKey } fr
 import { cartAdd, cartUpdate, cartClear, viewCart, saveCustomerFields, orderSummary, createOrder, computeTotals } from '../cart.js';
 import { quote, listRates } from '../shipping.js';
 import { amountFor, findCoupon } from '../discounts.js';
+import { findCoupon as findCodeCoupon, couponAsRule } from '../coupons.js';
 import { getConversation, saveConversation } from '../conversations.js';
 import { searchKnowledge, markUsed } from '../knowledge.js';
 import { loadImageBase64, absoluteUrl, normalizeImageUrl } from '../images.js';
@@ -164,9 +165,13 @@ export async function executeTool(name, input, ctx) {
       const conv = getConversation(convId);
       const cart = viewCart(convId);
       if (!cart.items.length) return { error: 'Cart is empty.' };
-      let rule = null; let source = '';
+      let rule = null; let source = ''; let couponId = null;
       if (input.coupon_code) {
-        rule = findCoupon(input.coupon_code); source = 'coupon';
+        const code = findCodeCoupon(input.coupon_code);
+        if (code) {
+          if (code.min_total > 0 && cart.subtotal < code.min_total) return { error: `Minimum order for this coupon is ${code.min_total}.` };
+          rule = couponAsRule(code); couponId = code.id; source = 'coupon';
+        } else { rule = findCoupon(input.coupon_code); source = 'coupon'; }
         if (!rule) return { error: 'Coupon code is not valid.' };
       } else if (input.rule_id) {
         rule = q.get(`SELECT * FROM discount_rules WHERE id=? AND active=1`, Number(input.rule_id)); source = 'retention';
@@ -175,7 +180,7 @@ export async function executeTool(name, input, ctx) {
         if (conv.state?.retention_offered) return { error: 'A retention discount was already offered in this chat.' };
       } else return { error: 'Provide rule_id or coupon_code.' };
       if (cart.subtotal < (rule.min_order || 0)) return { error: `Minimum order for this discount is ${rule.min_order}.` };
-      saveConversation(convId, { discount: { id: rule.id, name: rule.name, type: rule.type, value: rule.value, max_discount: rule.max_discount, source }, state: { ...conv.state, ...(source === 'retention' ? { retention_offered: true } : {}) } });
+      saveConversation(convId, { discount: { id: rule.id, name: rule.name, type: rule.type, value: rule.value, max_discount: rule.max_discount, source, ...(couponId ? { coupon_id: couponId, code: rule.code } : {}) }, state: { ...conv.state, ...(source === 'retention' ? { retention_offered: true } : {}) } });
       const after = computeTotals(getConversation(convId));
       return { ok: true, discount_name: rule.name, discount_amount: after.discount_amount, new_subtotal_after_discount: after.subtotal - after.discount_amount, cart: viewCart(convId) };
     }

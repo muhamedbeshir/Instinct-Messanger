@@ -60,7 +60,28 @@ CREATE TABLE IF NOT EXISTS channel_links (
   id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, channel TEXT NOT NULL,
   external_id TEXT NOT NULL, label TEXT DEFAULT '', created_at INTEGER NOT NULL, UNIQUE(channel, external_id)
 );
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT DEFAULT '', prefix TEXT DEFAULT '', key_hash TEXT UNIQUE NOT NULL,
+  created_at INTEGER NOT NULL, last_used INTEGER DEFAULT 0, revoked INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pnotifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, kind TEXT DEFAULT 'info',
+  title TEXT NOT NULL, body TEXT DEFAULT '', link TEXT DEFAULT '', read_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reminders (
+  tenant_id INTEGER NOT NULL, kind TEXT NOT NULL, sent_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, kind)
+);
 `);
+// أعمدة اتضافت بعد أول إصدار
+for (const [table, column, type] of [
+  ['users', 'perms', "TEXT DEFAULT '{}'"],
+  ['payments', 'invoice_no', "TEXT DEFAULT ''"],
+  ['payments', 'tax', 'REAL DEFAULT 0'],
+]) {
+  if (!pdb.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) pdb.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
 
 export const pq = {
   all: (sql, ...p) => pdb.prepare(sql).all(...p),
@@ -73,6 +94,8 @@ export const PLATFORM_DEFAULTS = {
   brand: { name: 'Instinct Messenger' },
   ai: { provider: 'auto', model: 'claude-sonnet-5-5', models: {}, api_key: '', gemini_api_key: '', commandcode_api_key: '', opencode_api_key: '', opencodego_api_key: '', max_tokens: 1024, timeout_ms: 45000, allow_mock: false },
   meta: { app_id: '', app_secret: '', verify_code: '', config_id_whatsapp: '', config_id_messenger: '', graph_version: DEFAULT_GRAPH_VERSION },
+  billing: { grace_days: 3, tax_percent: 0, invoice_prefix: 'INV-', next_invoice: 1001 },
+  data: { retention_days: 0 }, // 0 = مفيش حذف تلقائي
   signup: { open: true, default_plan: 'trial' },
   public_url: '',
   support: { email: '', whatsapp: '' },
@@ -135,7 +158,7 @@ export function savePlan(b, id = null) {
 
 /* ---------------- العملاء ---------------- */
 const DAY = 86400000;
-const GRACE_DAYS = 3;
+const graceDays = () => { const n = Number(getPlatformSettings().billing?.grace_days ?? 3); return Number.isFinite(n) && n >= 0 ? n : 3; };
 export const tenantBySlug = (slug) => pq.get('SELECT * FROM tenants WHERE slug=?', String(slug || '').toLowerCase());
 export const tenantById = (id) => pq.get('SELECT * FROM tenants WHERE id=?', id);
 
@@ -173,7 +196,7 @@ export function tenantInfo(id = currentTenantId()) {
     const plan = getPlan(t.plan_id) || { slug: 'none', name: '—', price: 0, limits: {}, features: {}, trial_days: 0 };
     let status = 'active'; let deadline = null;
     if (t.status === 'suspended') status = 'suspended';
-    else if (plan.price > 0) { deadline = (t.paid_until || 0) + GRACE_DAYS * DAY; if (!t.paid_until || Date.now() > deadline) status = 'expired'; }
+    else if (plan.price > 0) { deadline = (t.paid_until || 0) + graceDays() * DAY; if (!t.paid_until || Date.now() > deadline) status = 'expired'; }
     else if (plan.trial_days > 0) { deadline = t.trial_ends; if (Date.now() > deadline) status = 'expired'; }
     const until = plan.price > 0 ? t.paid_until : deadline;
     v = { id: t.id, name: t.name, slug: t.slug, status, plan, trial_ends: t.trial_ends, paid_until: t.paid_until, days_left: until ? Math.ceil((until - Date.now()) / DAY) : null, deadline, created_at: t.created_at, notes: t.notes };
@@ -214,6 +237,17 @@ export function aiQuota(tenantId = currentTenantId()) {
 /* ---------------- تدقيق وسجلات ---------------- */
 export function audit(actor, tenantId, action, detail = '') {
   pq.run('INSERT INTO audit(at,actor,tenant_id,action,detail) VALUES(?,?,?,?,?)', now(), String(actor || ''), tenantId ?? null, action, typeof detail === 'string' ? detail : JSON.stringify(detail));
+}
+/** إشعار للسوبر أدمن/اللوحة (dunning، سيرفر...) */
+export function pnotify({ tenantId = null, kind = 'info', title, body = '', link = '' }) {
+  pq.run('INSERT INTO pnotifications(tenant_id,kind,title,body,link,created_at) VALUES(?,?,?,?,?,?)', tenantId, kind, title, body, link, now());
+}
+/** رقم فاتورة تسلسلي لدفعات الاشتراك */
+export function nextInvoiceNo() {
+  const b = getPlatformSettings().billing;
+  const no = `${b.invoice_prefix || 'INV-'}${b.next_invoice || 1001}`;
+  setPlatformSettings({ billing: { next_invoice: Number(b.next_invoice || 1001) + 1 } });
+  return no;
 }
 export function platformLog(level, scope, message, tenantId = currentTenantId()) {
   try {

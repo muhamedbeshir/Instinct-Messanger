@@ -3,6 +3,7 @@ import * as auth from '../auth.js';
 import { pq, listPlans, getPlan, getPlatformSettings, tenantInfo, usageOf, limitOf, audit } from '../platform.js';
 import { q } from '../db.js';
 import { emit } from '../events.js';
+import { CAPS, STAFF_DEFAULT } from '../permissions.js';
 import { now } from '../util.js';
 
 /** حسابي: بياناتي، اشتراكي واستهلاكي، فريق العمل. (جوه سياق العميل) */
@@ -13,9 +14,10 @@ const publicTenant = (info) => ({ name: info.name, slug: info.slug, status: info
 account.get('/me', (req, res) => {
   const info = req.tenant; const ps = getPlatformSettings();
   const u = usageOf(); const lim = (k) => limitOf(info, k);
+  const perms = req.perms || {};
   res.json({
     user: auth.publicUser(req.auth.user), role: req.auth.role, platform_admin: Boolean(req.auth.platformAdmin), impersonating: Boolean(req.auth.impersonatorId),
-    tenant: publicTenant(info), brand: ps.brand.name, announcement: ps.announcement.text ? ps.announcement : null,
+    perms, tenant: publicTenant(info), brand: ps.brand.name, announcement: ps.announcement.text ? ps.announcement : null,
     limits: { products: lim('products'), ai_replies: lim('ai_replies'), channels: lim('channels'), staff: lim('staff') },
     usage: { ai_replies: u.ai_replies, orders: u.orders, messages_in: u.messages_in, products: q.get('SELECT COUNT(*) AS n FROM products').n },
     support: ps.support,
@@ -44,7 +46,7 @@ account.post('/billing/upgrade', ownerOnly, (req, res) => {
 });
 
 /* ---------- الفريق ---------- */
-account.get('/team', ownerOnly, (req, res) => res.json(pq.all('SELECT * FROM users WHERE tenant_id=? ORDER BY id', req.tenant.id).map(auth.publicUser)));
+account.get('/team', ownerOnly, (req, res) => res.json({ users: pq.all('SELECT * FROM users WHERE tenant_id=? ORDER BY id', req.tenant.id).map(auth.publicUser), caps: CAPS, defaults: STAFF_DEFAULT }));
 account.post('/team', ownerOnly, (req, res) => {
   const lim = limitOf(req.tenant, 'staff');
   const n = pq.get(`SELECT COUNT(*) AS n FROM users WHERE tenant_id=? AND role='staff' AND active=1`, req.tenant.id).n;
@@ -57,6 +59,7 @@ account.patch('/team/:id', ownerOnly, (req, res) => {
   if (!u) return res.status(404).json({ error: 'مش موجود' });
   if (req.body?.active !== undefined) pq.run('UPDATE users SET active=? WHERE id=?', req.body.active ? 1 : 0, u.id);
   if (req.body?.name !== undefined) pq.run('UPDATE users SET name=? WHERE id=?', String(req.body.name), u.id);
+  if (req.body?.perms !== undefined) pq.run('UPDATE users SET perms=? WHERE id=?', JSON.stringify(req.body.perms || {}), u.id);
   if (req.body?.password) { try { auth.setUserPassword(u.id, req.body.password); } catch (e) { return res.status(400).json({ error: e.message }); } }
   res.json(auth.publicUser(pq.get('SELECT * FROM users WHERE id=?', u.id)));
 });

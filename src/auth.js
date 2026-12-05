@@ -34,7 +34,8 @@ export function setUserPassword(userId, password) {
   pq.run('UPDATE users SET password_hash=? WHERE id=?', hash(password), userId);
   pq.run('DELETE FROM sessions WHERE user_id=?', userId);
 }
-export const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, tenant_id: u.tenant_id, active: u.active, last_login: u.last_login, created_at: u.created_at });
+export const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role: u.role, tenant_id: u.tenant_id, active: u.active, perms: parsePerms(u.perms), last_login: u.last_login, created_at: u.created_at });
+const parsePerms = (p) => { try { return JSON.parse(p || '{}'); } catch { return {}; } };
 
 /** تسجيل متجر جديد: عميل + مالك + قاعدة بياناته (اسم المتجر بيتحط في إعداداته) */
 export function signup({ businessName, email, password, name = '' }) {
@@ -99,12 +100,8 @@ export function rateHit(key, ok, windowMs = 15 * 60000) {
 export function attach(req, res, next) { req.auth = authFromReq(req); next(); }
 export const requireSuperadmin = (req, res, next) => (req.auth?.role === 'superadmin' ? next() : res.status(req.auth ? 403 : 401).json({ error: 'غير مصرّح' }));
 
-// صلاحيات الموظف (staff): الأوردرات والمحادثات والرد على الأسئلة وقراءة الكتالوج فقط
-const STAFF_OK = [
-  /^GET \/(me|overview|orders|conversations|products|categories-with-counts|knowledge|unanswered|shipping|events|inbound)/,
-  /^PATCH \/orders\/\d+$/, /^POST \/conversations\/\d+\/(send|pause|resolve|save-knowledge)$/, /^POST \/unanswered\/\d+\/(answer|dismiss)$/,
-  /^POST \/orders\/\d+\/resend$/, /^POST \/sim\//,
-];
+// صلاحيات الموظف: كل capability متعرّفة في permissions.js
+import { capFor, permsFor } from './permissions.js';
 // حالات يتسمح فيها بالقراءة فقط (اشتراك منتهي/موقوف)
 const READONLY_OK = [/^GET /, /^POST \/billing\/upgrade$/, /^POST \/auth\//];
 
@@ -115,7 +112,11 @@ export function requireTenantUser(req, res, next) {
   if (!a || !a.tenantId || !['owner', 'staff'].includes(a.role)) return res.status(401).json({ error: 'غير مسجّل الدخول' });
   const info = tenantInfo(a.tenantId);
   const key = `${req.method} ${req.path}`;
-  if (a.role === 'staff' && !STAFF_OK.some((r) => r.test(key))) return res.status(403).json({ error: 'الصلاحية دي للمالك فقط' });
+  req.perms = permsFor(a);
+  req.cap = capFor(req.method, req.path);
+  if (a.role === 'staff' && req.cap && !req.perms[req.cap]) {
+    return res.status(403).json({ error: `الصلاحية دي مش متاحة لحسابك (${req.cap})`, cap: req.cap });
+  }
   if (info.status !== 'active' && !a.platformAdmin && !READONLY_OK.some((r) => r.test(key))) {
     return res.status(402).json({ error: info.status === 'suspended' ? 'الحساب موقوف. تواصل مع الدعم.' : 'الاشتراك انتهى. جدّد باقتك عشان تكمل التعديل.', code: info.status });
   }

@@ -226,6 +226,22 @@ html:not(.js) .seg,html:not(.js) .toggle{display:none}
   .faq h2{margin-bottom:24px}
   .end{min-height:0;padding:20svh var(--edge) 14svh}
 }
+@media (max-width:380px){
+  :root{--edge:14px;--gap:8px}
+  .top{padding-inline:10px}
+  .logo{font-size:17px;gap:6px}
+  .logo svg{width:24px;height:24px}
+  .hero{padding-inline:14px}
+  .hero h1{font-size:clamp(28px,10.5vw,42px)}
+  .hero__copy p{max-width:none}
+  .seg{gap:4px}
+  .seg button{padding-inline:8px;font-size:13px}
+  .foot__row{flex-direction:column;align-items:flex-start}
+  .foot__row nav{display:flex;flex-wrap:wrap;gap:10px 14px}
+  .menu{padding-inline:0}
+  .faq details summary{font-size:15px}
+  .pricing,.faq{padding-inline:14px}
+}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}

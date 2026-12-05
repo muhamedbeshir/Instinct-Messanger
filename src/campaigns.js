@@ -4,6 +4,7 @@ import { enqueue } from './queue.js';
 import { tenantInfo } from './platform.js';
 import { deliver } from './channels/index.js';
 import { withTransaction } from './conversations.js';
+import { segmentWhere } from './segments.js';
 
 /**
  * إعادة المراسلة: صاحب المتجر يكتب رسالة واحدة وتتبعت للعملاء اللي كلّموه قريب.
@@ -17,7 +18,7 @@ const SPACING_MS = 1000; // فاصل بين رسالة والتانية عشان
 const CHANNELS = ['messenger', 'instagram', 'whatsapp'];
 
 /** المحادثات اللي ينفع تتبعتلها دلوقتي. `conversationId` لإعادة الفحص ساعة الإرسال نفسه */
-function targets({ onlyNoOrders = false, conversationId = null } = {}) {
+function targets({ onlyNoOrders = false, conversationId = null, segmentId = null } = {}) {
   const on = CHANNELS.filter((c) => getSetting(`channels.${c}.enabled`));
   if (!on.length) return [];
   const where = [
@@ -28,6 +29,14 @@ function targets({ onlyNoOrders = false, conversationId = null } = {}) {
   ];
   const args = [...on, now() - WINDOW_MS, now() - REPEAT_MS];
   if (onlyNoOrders) where.push('NOT EXISTS (SELECT 1 FROM orders o WHERE o.conversation_id=c.id)');
+  if (segmentId) {
+    const seg = q.get('SELECT * FROM segments WHERE id=?', Number(segmentId));
+    if (seg) {
+      const parsed = { ...seg, rules: JSON.parse(seg.rules || '{}') };
+      const sw = segmentWhere(parsed);
+      where.push(...sw.where); args.push(...sw.args);
+    }
+  }
   if (conversationId) { where.push('c.id=?'); args.push(conversationId); }
   // العميل اللي له رسالة حملة لسه في الطابور ما يتحسبش تاني (ضغطتين ورا بعض)
   else where.push(`NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conversation_id=c.id AND j.kind='campaign' AND j.status IN ('pending','running'))`);
@@ -35,22 +44,23 @@ function targets({ onlyNoOrders = false, conversationId = null } = {}) {
 }
 
 /** العدد اللي هيوصله، متقسم بالقناة. الأقدم الأول لأن مدته أقرب تخلص */
-export function audience({ onlyNoOrders = false } = {}) {
-  const rows = targets({ onlyNoOrders });
+export function audience({ onlyNoOrders = false, segmentId = null } = {}) {
+  const rows = targets({ onlyNoOrders, segmentId });
   const channels = {};
   for (const r of rows) channels[r.channel] = (channels[r.channel] || 0) + 1;
   return { total: rows.length, channels };
 }
 
-export function createCampaign({ text, onlyNoOrders = false }) {
+export function createCampaign({ text, onlyNoOrders = false, segmentId = null }) {
   const body = String(text || '').trim();
   if (!body) throw new Error('اكتب الرسالة');
   if (body.length > MAX_TEXT) throw new Error(`الرسالة طويلة: أقصى طول ${MAX_TEXT} حرف`);
   return withTransaction(() => {
-    const rows = targets({ onlyNoOrders });
+    const segId = segmentId ? Number(segmentId) : null;
+    const rows = targets({ onlyNoOrders, segmentId: segId });
     if (!rows.length) throw new Error('مفيش عملاء ينفع تتبعتلهم رسالة دلوقتي');
-    const id = Number(q.run('INSERT INTO campaigns(text, only_no_orders, total, created_at) VALUES(?,?,?,?)',
-      body, onlyNoOrders ? 1 : 0, rows.length, now()).lastInsertRowid);
+    const id = Number(q.run('INSERT INTO campaigns(text, only_no_orders, payload, total, created_at) VALUES(?,?,?,?,?)',
+      body, onlyNoOrders ? 1 : 0, JSON.stringify({ segment_id: segId }), rows.length, now()).lastInsertRowid);
     rows.forEach((r, i) => enqueue({ kind: 'campaign', payload: { campaign: id }, conversationId: r.id, delayMs: i * SPACING_MS }));
     return { id, total: rows.length };
   });
@@ -60,7 +70,8 @@ export function createCampaign({ text, onlyNoOrders = false }) {
 export async function sendCampaignMessage({ campaign }, job) {
   if (tenantInfo().status !== 'active') return;
   const c = q.get('SELECT * FROM campaigns WHERE id=?', campaign);
-  if (!c || !targets({ onlyNoOrders: Boolean(c.only_no_orders), conversationId: job.conversation_id }).length) return;
+  let payload = {}; try { payload = JSON.parse(c?.payload || '{}'); } catch { /* */ }
+  if (!c || !targets({ onlyNoOrders: Boolean(c.only_no_orders), conversationId: job.conversation_id, segmentId: payload.segment_id }).length) return;
   await deliver(job.conversation_id, { text: c.text, sender: 'human', meta: { campaign: c.id } });
 }
 

@@ -78,6 +78,11 @@ const GROUPS = {
     T('bot.max_tool_rounds', 'أقصى خطوات تفكير للرد الواحد', 'number'),
     T('bot.human_takeover_minutes', 'لو رديت أنت بنفسك، البوت يسكت كام دقيقة؟', 'number', { hint: '0 = ما يسكتش' }), T('bot.typing_indicator', 'إظهار "بيكتب..." للعميل', 'bool'),
     T('bot.max_attempts', 'عدد محاولات إعادة الرد عند الفشل', 'number'), T('bot.fallback_message', 'رسالة الاعتذار لو البوت فشل', 'textarea'),
+    T('bot.fallback_message_en', 'رسالة الاعتذار بالإنجليزي (اختياري)', 'textarea'),
+    T('bot.language', 'لغة ردود البوت', 'select', { options: [['auto', 'يكلم العميل بنفس لغته'], ['ar', 'عربي مصري دايمًا'], ['en', 'إنجليزي دايمًا']] }),
+    T('bot.abandoned_cart.enabled', 'متابعة السلة المتروكة (رسالة واحدة لطيفة)', 'bool'),
+    T('bot.abandoned_cart.minutes', 'بعد كام دقيقة من غير كلام تتبعت المتابعة؟', 'number'),
+    T('bot.abandoned_cart.message', 'رسالة متابعة السلة', 'textarea'),
     T('handoff.keywords', 'كلمات تحوّل العميل لموظف فورًا', 'list'), T('handoff.message', 'رسالة التحويل لموظف', 'textarea'), T('handoff.pause_bot', 'يوقف البوت بعد التحويل', 'bool'),
     T('learning.mode', 'التعلم من ردودك', 'select', { options: [['review', 'يحفظ الردود ويستنى موافقتك'], ['auto', 'يحفظ الردود تلقائيًا'], ['off', 'بدون تعلم']], hint: 'لما ترد على سؤال البوت ما عرفوش، الإجابة بتتحفظ في قاعدة المعرفة ويستخدمها بعد كده' })] },
   hours: { title: 'مواعيد العمل', fields: [
@@ -88,10 +93,16 @@ const GROUPS = {
     T('orders.phone_regex', 'شكل رقم الموبايل المقبول (Regex، فاضي = أي رقم)', 'text', { dir: 'ltr' }),
     T('orders.require_confirmation', 'لازم تأكيد صريح من العميل قبل تسجيل الأوردر', 'bool'), T('orders.decrement_stock', 'ينقّص المخزون عند تسجيل الأوردر', 'bool'),
     T('orders.statuses', 'حالات الأوردر', 'list'), T('orders.default_status', 'الحالة الأولى للأوردر'), T('orders.number_prefix', 'بداية رقم الأوردر', 'text', { dir: 'ltr' }), T('orders.next_number', 'رقم الأوردر الجاي', 'number'),
+    T('orders.invoice_prefix', 'بداية رقم الفاتورة', 'text', { dir: 'ltr' }), T('orders.next_invoice', 'رقم الفاتورة الجاي', 'number'),
+    T('orders.tax_percent', 'نسبة الضريبة % (0 = مفيش)', 'number'), T('orders.currency', 'العملة', 'text', { dir: 'ltr' }),
     T('orders.payment_methods', 'طرق الدفع', 'rows', { cols: [{ k: 'name', label: 'الاسم' }, { k: 'instructions', label: 'تعليمات (رقم المحفظة مثلًا)' }] })] },
   shipping: { title: 'الشحن والخصومات (إعدادات عامة)', hint: 'أسعار كل محافظة من صفحة "الشحن". الخصومات والأوضاع من صفحة "الخصومات والأوضاع".', fields: [
     T('shipping.default_price', 'سعر الشحن الافتراضي', 'number'), T('shipping.free_over', 'شحن مجاني لو المبلغ فوق (0 = معطل)', 'number'),
     T('shipping.unknown_governorate', 'لو المحافظة مش في الجدول', 'select', { options: [['ask', 'يرجع يسأل العميل'], ['default_price', 'يطبق السعر الافتراضي']] }),
+    T('shipping.integration.provider', 'شركة الشحن', 'select', { options: [['', 'بدون ربط (تتبع يدوي)'], ['bosta', 'Bosta'], ['custom', 'شركة تانية (API متوافق)']] }),
+    T('shipping.integration.api_key', 'مفتاح شركة الشحن', 'secret'), T('shipping.integration.base_url', 'Base URL للشركة (اختياري)', 'text', { dir: 'ltr' }),
+    T('shipping.integration.tracking_url', 'رابط التتبع ({tracking} = رقم الشحنة)', 'text', { dir: 'ltr' }),
+    T('data.retention_days', 'الاحتفاظ بالرسائل (أيام، 0 = بدون حذف)', 'number', { hint: 'بيحذف الرسائل والمحادثات القديمة تلقائيًا حسب سياسة الخصوصية' }),
     T('discounts.max_percent_cap', 'أقصى خصم مسموح (% من المجموع) مهما كانت القواعد', 'number')] },
   notifications: { title: 'الإشعارات والربط بالشيت', fields: [
     T('notifications.order_webhook_url', 'رابط Webhook للأوردرات (Google Apps Script)', 'text', { dir: 'ltr', hint: 'كل أوردر جديد بيتبعت هنا ويتضاف لشيتك. اقرأ docs/SETUP.md' }), T('notifications.order_webhook_secret', 'كلمة سر الـ Webhook (اختياري)', 'secret'),
@@ -105,6 +116,10 @@ const GROUPS = {
     T('channels.instagram.enabled', 'تفعيل إنستجرام', 'bool'), T('channels.instagram.access_token', 'Instagram Access Token (سيبه فاضي لو بنفس توكن الصفحة)', 'secret'),
     T('channels.whatsapp.enabled', 'تفعيل واتساب', 'bool'), T('channels.whatsapp.phone_number_id', 'WhatsApp Phone Number ID', 'text', { dir: 'ltr' }), T('channels.whatsapp.access_token', 'WhatsApp Access Token', 'secret'),
     T('channels.graph_version', 'إصدار Graph API', 'text', { dir: 'ltr' })] },
+  messenger_tools: { title: 'أدوات ماسنجر (القائمة والأسئلة السريعة)', hint: 'بعد الحفظ دوس "مزامنة مع ماسنجر" في نفس الصفحة عشان تتفعّل على الصفحة.', fields: [
+    T('channels.menu.enabled', 'القائمة الثابتة في ماسنجر', 'bool'), T('channels.menu.items', 'عناصر القائمة (٣ كحد أقصى)', 'rows', { cols: [{ k: 'title', label: 'العنوان' }, { k: 'payload', label: 'المعرّف' }] }),
+    T('channels.ice_breakers.enabled', 'أسئلة سريعة عند بداية الشات (Ice Breakers)', 'bool'), T('channels.ice_breakers.items', 'الأسئلة (٤ كحد أقصى)', 'rows', { cols: [{ k: 'question', label: 'السؤال' }, { k: 'payload', label: 'المعرّف' }] }),
+    T('channels.quick_replies', 'أزرار رد سريعة في أول رسالة للعميل', 'rows', { cols: [{ k: 'title', label: 'العنوان' }, { k: 'payload', label: 'المعرّف' }] })] },
 };
 
 async function settingsForm(root, groupKeys, { onSaved, flat } = {}) {
@@ -194,14 +209,22 @@ pages.orders = async (el) => {
       <td><b><bdi>${esc(o.number)}</bdi></b><div class="sub num">${when(o.created_at)}</div></td><td class="full">${esc(o.customer_name)}<div class="sub"><bdi dir="ltr">${esc(o.phone)}</bdi><br>${esc(o.governorate)} - ${esc(o.address)}</div></td>
       <td class="full">${o.items.map((i) => `<div>${i.qty}× ${esc(i.name)}${Object.values(i.options || {}).length ? ` <span class="sub">(${esc(Object.values(i.options).join(' / '))})</span>` : ''}</div>`).join('')}</td><td>${channel(o.channel)}</td>
       <td class="end push"><b>${fmt(o.total)}</b><div class="sub">شحن ${fmt(o.shipping)}${o.discount_total ? ` · خصم ${fmt(o.discount_total)}` : ''}</div></td>
-      <td><select data-st="${o.id}" aria-label="حالة الأوردر ${esc(o.number)}">${statuses.map((s) => `<option ${s === o.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>${o.exported ? '<div class="sub">اتبعت للشيت</div>' : ''}</td>
+      <td><select data-st="${o.id}" aria-label="حالة الأوردر ${esc(o.number)}">${statuses.map((s) => `<option ${s === o.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>${o.tracking_number ? `<div class="sub" dir="ltr">${esc(o.shipping_company)} · ${esc(o.tracking_number)}</div>` : ''}${o.refund_total ? `<div class="sub">استرداد: ${fmt(o.refund_total)}</div>` : ''}${o.exported ? '<div class="sub">اتبعت للشيت</div>' : ''}</td>
       <td><div class="actions"><button class="ghost small" data-edit="${o.id}">تعديل</button>${o.conversation_id ? `<a class="btn quiet small ghost" href="#/chats/${o.conversation_id}">المحادثة</a>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : empty(status || q ? 'مفيش أوردرات بالشكل ده.' : 'لسه مفيش أوردرات. أول ما البوت يسجّل أوردر هيظهر هنا.')}</div>`;
     $$('[data-st]', el).forEach((s) => { s.onchange = async () => { await api('PATCH', `/orders/${s.dataset.st}`, { status: s.value }); toast('اتغيّرت الحالة'); }; });
     $$('[data-edit]', el).forEach((b) => { b.onclick = () => editOrder(rows.find((x) => x.id == b.dataset.edit)); });
   };
-  const editOrder = (o) => modal(`أوردر ${o.number}`, `<label>الاسم</label><input id="o_n" value="${esc(o.customer_name)}"><label>الموبايل</label><input id="o_p" value="${esc(o.phone)}"><label>المحافظة</label><input id="o_g" value="${esc(o.governorate)}"><label>العنوان</label><textarea id="o_a">${esc(o.address)}</textarea><label>ملاحظات</label><textarea id="o_t">${esc(o.notes)}</textarea><div class="row" style="margin-top:8px"><button type="button" class="ghost small" id="o_r">إعادة إرسال للشيت/الـ webhook</button></div>`, {
-    onSave: async (m) => { await api('PATCH', `/orders/${o.id}`, { customer_name: $('#o_n', m.el).value, phone: $('#o_p', m.el).value, governorate: $('#o_g', m.el).value, address: $('#o_a', m.el).value, notes: $('#o_t', m.el).value }); load(); },
-  }).el.querySelector('#o_r').onclick = async () => { await post(`/orders/${o.id}/resend`); toast('اتجدول الإرسال'); };
+  const editOrder = (o) => {
+    modal(`أوردر ${o.number}`, `<label>الاسم</label><input id="o_n" value="${esc(o.customer_name)}"><label>الموبايل</label><input id="o_p" value="${esc(o.phone)}"><label>المحافظة</label><input id="o_g" value="${esc(o.governorate)}"><label>العنوان</label><textarea id="o_a">${esc(o.address)}</textarea><label>ملاحظات</label><textarea id="o_t">${esc(o.notes)}</textarea>
+      <div class="fields two"><div><label>شركة الشحن</label><input id="o_sc" value="${esc(o.shipping_company)}"></div><div><label>رقم التتبع</label><input id="o_tn" dir="ltr" value="${esc(o.tracking_number)}"></div></div>
+      <div class="actions" style="margin-top:8px"><a class="btn ghost small" href="/api/orders/${o.id}/invoice" target="_blank" rel="noopener">فاتورة</a><button type="button" class="ghost small" id="o_ship">شحن مع الشركة</button><button type="button" class="danger small" id="o_ref">استرداد</button><button type="button" class="ghost small" id="o_r">إعادة إرسال للشيت</button></div>`, {
+      onSave: async (m) => { await api('PATCH', `/orders/${o.id}`, { customer_name: $('#o_n', m.el).value, phone: $('#o_p', m.el).value, governorate: $('#o_g', m.el).value, address: $('#o_a', m.el).value, notes: $('#o_t', m.el).value, shipping_company: $('#o_sc', m.el).value, tracking_number: $('#o_tn', m.el).value }); load(); },
+    });
+    const m = $('.modal');
+    $('#o_r', m).onclick = async () => { await post(`/orders/${o.id}/resend`); toast('اتجدول الإرسال'); };
+    $('#o_ship', m).onclick = async () => { try { const r = await post(`/orders/${o.id}/ship`); toast(`اتعملت شحنة ${r.order.tracking_number}`); m.remove(); load(); } catch (e) { toast(e.message); } };
+    $('#o_ref', m).onclick = () => modal('استرداد', `<label>المبلغ</label><input id="r_a" type="number" value="${Math.max(0, (o.total || 0) - (o.refund_total || 0))}"><label>السبب</label><input id="r_r"><label class="chk"><input type="checkbox" id="r_s" checked> رجّع المخزون</label>`, { saveText: 'استرداد', onSave: async (mm) => { await post(`/orders/${o.id}/refund`, { amount: Number($('#r_a', mm.el).value), reason: $('#r_r', mm.el).value, restock: $('#r_s', mm.el).checked }); m.remove(); load(); } });
+  };
   $('#st', el).onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; status = b.dataset.v; $$('#st [data-v]', el).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); load(); };
   $('#sq', el).oninput = (e) => { q = e.target.value; clearTimeout(pages.orders.t); pages.orders.t = setTimeout(load, 300); };
   await load();
@@ -222,6 +245,9 @@ function threadHtml(messages, { trace } = {}) {
 pages.chats = async (el, arg) => {
   let selected = arg ? Number(arg) : null; let filter = pages.chats.filter || '';
   const FILTERS = [['', 'الكل'], ['needs_human', 'محتاجة تدخلي'], ['paused', 'البوت موقوف فيها']];
+  let team = []; let labels = []; let canned = [];
+  try { team = (await get('/team')).users.filter((u) => u.active); } catch { team = []; }
+  try { [labels, canned] = await Promise.all([get('/labels'), get('/canned-replies')]); } catch { /* */ }
   el.innerHTML = head('المحادثات', { sub: 'رد بنفسك على أي عميل، أو سيب البوت يكمل.' })
   + `<div class="tabs" id="flt" role="group" aria-label="تصفية المحادثات">${FILTERS.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === filter}">${l}</button>`).join('')}</div>
   <div class="chat${selected ? ' has-thread' : ''}"><div class="clist" id="clist"></div><div class="thread" id="thread"><div class="msgs placeholder">اختار محادثة من القايمة</div></div></div>`;
@@ -240,11 +266,16 @@ pages.chats = async (el, arg) => {
     const d = await get(`/conversations/${selected}`); const c = d.conversation;
     const th = $('#thread', el); const prev = $('.msgs', th); const atBottom = !prev || prev.scrollHeight - prev.scrollTop - prev.clientHeight < 80;
     const draft = $('#reply', th)?.value || '';
-    th.innerHTML = `<div class="thread__head"><div class="row"><a class="btn ghost small back" href="#/chats">${icon('back')}المحادثات</a><div><div class="channel">${chIcon(c.channel)}<b>${esc(c.display_name || c.external_id)}</b></div><div class="sub">${esc([CH[c.channel] || c.channel, ...Object.values(c.customer || {})].join(' · '))}</div></div></div>
-      <div class="actions"><button class="small ${c.bot_active ? 'ghost' : ''}" id="tg">${c.bot_active ? 'إيقاف البوت' : 'تشغيل البوت'}</button>${c.needs_human ? '<button class="small ghost" id="rs">تم الحل</button>' : ''}<button class="small danger" id="delc">مسح المحادثة</button></div></div>
+    th.innerHTML = `<div class="thread__head"><div class="row"><a class="btn ghost small back" href="#/chats">${icon('back')}المحادثات</a><div><div class="channel">${chIcon(c.channel)}<b>${esc(c.display_name || c.external_id)}</b></div><div class="sub">${esc([CH[c.channel] || c.channel, ...Object.values(c.customer || {})].join(' · '))}</div><div class="tags">${labels.filter((l) => (c.labels || []).includes(l.id)).map((l) => `<span class="tag" style="border-color:${esc(l.color)}">${esc(l.name)}</span>`).join('')}${c.assigned_to ? `<span class="tag data">مسندة لـ ${esc(team.find((u) => u.id === c.assigned_to)?.name || 'موظف')}</span>` : '<span class="tag">غير مسندة</span>'}</div></div></div>
+      <div class="actions">${team.length || ME.role === 'owner' ? `<select id="asg" aria-label="إسناد المحادثة"><option value="">غير مسندة</option>${team.map((u) => `<option value="${u.id}" ${u.id === c.assigned_to ? 'selected' : ''}>${esc(u.name || u.email)}</option>`).join('')}</select>` : ''}<button class="small ghost" id="lbl">تاجات</button><button class="small ${c.bot_active ? 'ghost' : ''}" id="tg">${c.bot_active ? 'إيقاف البوت' : 'تشغيل البوت'}</button>${c.needs_human ? '<button class="small ghost" id="rs">تم الحل</button>' : ''}<button class="small danger" id="delc">مسح المحادثة</button></div></div>
       ${d.unanswered.map((u) => `<div class="ask"><b>سؤال البوت ما عرفش يجاوبه:</b> ${esc(u.question)}<div class="row"><textarea data-ua="${u.id}" placeholder="اكتب الإجابة، هتتبعت للعميل وتتحفظ في قاعدة المعرفة" aria-label="إجابة السؤال"></textarea><button class="small" data-uans="${u.id}">رد وتعلّم</button></div></div>`).join('')}
       <div class="msgs" id="msgs">${threadHtml(d.messages, { trace: ME?.platform_admin })}</div>
-      <div class="composer"><textarea id="reply" aria-label="ردك على العميل" placeholder="ردك (البوت هيسكت شوية)">${esc(draft)}</textarea><button id="send">إرسال</button></div>`;
+      <div class="composer">${canned.length ? `<select id="canned" aria-label="رد جاهز"><option value="">رد جاهز…</option>${canned.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select>` : ''}<textarea id="reply" aria-label="ردك على العميل" placeholder="ردك (البوت هيسكت شوية)">${esc(draft)}</textarea><button id="send">إرسال</button></div>`;
+    $('#asg', th)?.addEventListener('change', async (e) => { await post(`/conversations/${selected}/assign`, { user_id: e.target.value || null }); toast('اتسندت'); loadThread(); loadList(); });
+    $('#lbl', th).onclick = () => modal('تاجات المحادثة', `<div class="list">${labels.map((l) => `<label class="chk"><input type="checkbox" data-lb="${l.id}" ${(c.labels || []).includes(l.id) ? 'checked' : ''}> ${esc(l.name)}</label>`).join('') || '<p class="sub">مفيش تاجات. اضغط "تاج جديد".</p>'}</div><div class="row"><input id="nl" placeholder="تاج جديد"><button type="button" class="ghost small" id="nladd">إضافة</button></div>`, {
+      onSave: async (m) => { const ids = $$('[data-lb]', m.el).filter((i) => i.checked).map((i) => Number(i.dataset.lb)); await post(`/conversations/${selected}/labels`, { label_ids: ids }); labels = await get('/labels'); loadThread(); },
+    }).el.querySelector('#nladd').onclick = async (e) => { const name = e.target.closest('.modal').querySelector('#nl').value.trim(); if (!name) return; await post('/labels', { name }); labels = await get('/labels'); toast('اتضاف التاج، اقفل وافتح تاني'); };
+    $('#canned', th)?.addEventListener('change', (e) => { const x = canned.find((i) => i.id == e.target.value); if (x) $('#reply', th).value = x.text; });
     const ms = $('#msgs', th); if (atBottom || !prev) ms.scrollTop = ms.scrollHeight; else ms.scrollTop = prev.scrollTop;
     $('#tg', th).onclick = async () => { await post(`/conversations/${selected}/pause`, { paused: c.bot_active }); loadThread(); loadList(); };
     $('#rs', th)?.addEventListener('click', async () => { await post(`/conversations/${selected}/resolve`); loadThread(); loadList(); });
@@ -266,10 +297,11 @@ pages.campaigns = async (el) => {
   el.innerHTML = head('إعادة المراسلة', { sub: 'رسالة واحدة تتبعت للي كلموك قريب: عرض، منتج جديد، أو تفكير بأوردر ما كملش.' })
   + `<div class="card"><label for="ctext">الرسالة</label><textarea id="ctext" dir="auto" placeholder="مثال: خصم 10% على الهوديز لحد بالليل، تحب أحجزلك مقاسك؟"></textarea><div class="hint num" id="clen"></div>
     <label class="chk"><input type="checkbox" id="cnew"> ابعت بس للي لسه ما طلبوش أوردر</label>
+    <div class="fields two"><div><label for="cseg">شريحة عملاء (اختياري)</label><select id="cseg"><option value="">كل العملاء المتاحين</option></select></div><div><label>&nbsp;</label><button type="button" class="ghost" id="segnew">شريحة جديدة</button></div></div>
     <p id="caud" role="status"></p><button id="csend" disabled>إرسال</button>
     <div class="hint">ميتا بتمنع الرسايل دي لأي عميل عدّى على آخر رسالة منه 24 ساعة، عشان كده بتوصل بس للي كلموك خلال آخر 23 ساعة. كل عميل بياخد رسالة واحدة في اليوم، واللي مستني موظف أو البوت موقوف عنده مش بيتبعتله.</div></div>
   <section class="section"><div class="cardhead"><h2>اللي اتبعت قبل كده</h2></div><div id="clist"></div></section>`;
-  const text = $('#ctext', el); const onlyNew = $('#cnew', el); const btn = $('#csend', el);
+  const text = $('#ctext', el); const onlyNew = $('#cnew', el); const btn = $('#csend', el); const segSel = $('#cseg', el);
   let data = null; let timer = null; let alive = true;
   const reach = () => (onlyNew.checked ? data.audience_no_orders : data.audience);
   const draw = () => {
@@ -282,21 +314,32 @@ pages.campaigns = async (el) => {
   };
   const load = async () => {
     clearTimeout(timer);
-    const fresh = await get('/campaigns');
+    const sid = segSel.value; segSel.disabled = true;
+    const fresh = await get(`/campaigns${sid ? `?segment_id=${sid}` : ''}`);
+    segSel.disabled = false;
     if (!alive) return;
     data = fresh; draw();
+    const cur = segSel.value;
+    segSel.innerHTML = `<option value="">كل العملاء المتاحين</option>${(data.segments || []).map((s) => `<option value="${s.id}" ${String(s.id) === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}`;
     const rows = data.campaigns;
     $('#clist', el).innerHTML = `<div class="tablebox">${rows.length ? `<div class="tablewrap"><table class="stack"><thead><tr><th>الرسالة</th><th>الوقت</th><th>النتيجة</th></tr></thead><tbody>${rows.map((c) => `<tr><td class="full" dir="auto">${esc(c.text)}${c.only_no_orders ? '<div class="sub">للي ما طلبوش أوردر بس</div>' : ''}</td><td class="muted num">${when(c.created_at)}</td>
       <td><span class="tag ok">اتبعتت ${c.sent} من ${c.total}</span>${c.queued ? ` <span class="tag">في الطريق ${c.queued}</span>` : ''}${c.failed ? ` <span class="tag bad">ما اتبعتتش ${c.failed}</span>` : ''}${c.skipped ? ` <span class="tag warn" title="مدتهم خلصت أو اتحولوا لموظف قبل ما دورهم ييجي">اتشالوا ${c.skipped}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : empty('لسه ما بعتش أي رسالة.')}</div>`;
     if (rows.some((c) => c.queued)) timer = setTimeout(() => load().catch(() => {}), 3000);
   };
   text.oninput = draw; onlyNew.onchange = draw;
+  segSel.onchange = () => load();
+  $('#segnew', el).onclick = () => modal('شريحة عملاء جديدة', `<label>الاسم</label><input id="sg_n" placeholder="مثال: عملاء ما طلبوش من شهر"><div class="fields two"><div><label>أقل عدد أوردرات</label><input id="sg_min" type="number" value="0"></div><div><label>آخر أوردر من كام يوم</label><input id="sg_days" type="number" value="0"></div></div><label>القناة</label><select id="sg_ch"><option value="">كل القنوات</option><option value="messenger">ماسنجر</option><option value="instagram">إنستجرام</option><option value="whatsapp">واتساب</option></select><label class="chk"><input type="checkbox" id="sg_no"> عملاء لسه ما طلبوش</label>`, {
+    onSave: async (m) => {
+      await post('/segments', { name: $('#sg_n', m.el).value, rules: { min_orders: Number($('#sg_min', m.el).value), last_order_days: Number($('#sg_days', m.el).value), channel: $('#sg_ch', m.el).value, no_orders: $('#sg_no', m.el).checked } });
+      toast('اتعملت الشريحة'); await load();
+    },
+  });
   btn.onclick = async () => {
     const n = reach().total;
     if (!confirmBox(`الرسالة هتتبعت لـ ${n} عميل ومينفعش ترجع. تأكيد؟`)) return;
     btn.disabled = true;
     try {
-      const r = await post('/campaigns', { text: text.value, only_no_orders: onlyNew.checked });
+      const r = await post('/campaigns', { text: text.value, only_no_orders: onlyNew.checked, segment_id: segSel.value || null });
       text.value = ''; toast(`الرسالة في الطريق لـ ${r.total} عميل`);
     } finally { await load(); }
   };
@@ -699,18 +742,108 @@ pages.billing = async (el) => {
 /* --- فريق العمل --- */
 pages.team = async (el) => {
   const load = async () => {
-    const users = await get('/team');
-    el.innerHTML = head('فريق العمل', { sub: 'الموظف بيشوف الأوردرات والمحادثات ويرد على أسئلة البوت بس، من غير الإعدادات أو الاشتراك.', actions: '<button id="add">إضافة موظف</button>' })
-    + `<div class="tablebox"><div class="tablewrap"><table class="stack"><thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>آخر دخول</th><th></th></tr></thead><tbody>${users.map((u) => `<tr><td><b>${esc(u.name || '—')}</b></td><td><bdi dir="ltr">${esc(u.email)}</bdi></td><td>${u.role === 'owner' ? 'مالك' : 'موظف'}${u.active ? '' : ' <span class="tag bad">معطّل</span>'}</td><td class="muted num" data-label="آخر دخول">${when(u.last_login)}</td><td class="full">${u.role === 'staff' ? `<div class="actions"><button class="ghost small" data-pw="${u.id}">كلمة سر جديدة</button><button class="ghost small" data-tg="${u.id}" data-a="${u.active ? 0 : 1}">${u.active ? 'تعطيل' : 'تفعيل'}</button><button class="danger small" data-rm="${u.id}">حذف</button></div>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+    const d = await get('/team'); const users = d.users; const caps = d.caps;
+    el.innerHTML = head('فريق العمل', { sub: 'كل موظف بتحدد صلاحياته بدقة. المالك عنده كل الصلاحيات دايمًا.', actions: '<button id="add">إضافة موظف</button>' })
+    + `<div class="tablebox"><div class="tablewrap"><table class="stack"><thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>الصلاحيات</th><th>آخر دخول</th><th></th></tr></thead><tbody>${users.map((u) => `<tr><td><b>${esc(u.name || '—')}</b></td><td><bdi dir="ltr">${esc(u.email)}</bdi></td><td>${u.role === 'owner' ? 'مالك' : 'موظف'}${u.active ? '' : ' <span class="tag bad">معطّل</span>'}</td><td class="full">${u.role === 'owner' ? '<span class="tag data">كل الصلاحيات</span>' : Object.entries(caps).filter(([k]) => u.perms?.[k] || (k === 'orders' && u.perms?.orders === undefined)).map(([, l]) => `<span class="tag">${esc(l)}</span>`).join(' ') || '<span class="sub">مفيش</span>'}</td><td class="muted num" data-label="آخر دخول">${when(u.last_login)}</td><td class="full">${u.role === 'staff' ? `<div class="actions"><button class="ghost small" data-perm="${u.id}">الصلاحيات</button><button class="ghost small" data-pw="${u.id}">كلمة سر</button><button class="ghost small" data-tg="${u.id}" data-a="${u.active ? 0 : 1}">${u.active ? 'تعطيل' : 'تفعيل'}</button><button class="danger small" data-rm="${u.id}">حذف</button></div>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#add', el).onclick = () => modal('موظف جديد', `<label>الاسم</label><input id="u_n"><label>الإيميل</label><input id="u_e" type="email" dir="ltr"><label>كلمة السر (8+ حروف)</label><input id="u_p" type="text" dir="ltr"><div class="hint">سلّمها للموظف بنفسك. يقدر يغيّرها بعد الدخول.</div>`, { onSave: async (m) => { await post('/team', { name: $('#u_n', m.el).value, email: $('#u_e', m.el).value, password: $('#u_p', m.el).value }); load(); } });
     $$('[data-pw]', el).forEach((b) => { b.onclick = async () => { const p = prompt('كلمة السر الجديدة (8+ حروف):'); if (p) { await patch(`/team/${b.dataset.pw}`, { password: p }); toast('اتغيّرت'); } }; });
     $$('[data-tg]', el).forEach((b) => { b.onclick = async () => { await patch(`/team/${b.dataset.tg}`, { active: b.dataset.a === '1' }); load(); }; });
     $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (confirmBox('حذف الموظف؟')) { await del(`/team/${b.dataset.rm}`); load(); } }; });
+    $$('[data-perm]', el).forEach((b) => {
+      b.onclick = () => {
+        const u = users.find((x) => x.id == b.dataset.perm);
+        modal(`صلاحيات ${u.name || u.email}`, `<div class="list">${Object.entries(caps).map(([k, l]) => `<label class="chk"><input type="checkbox" data-cap="${k}" ${u.perms?.[k] ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`, {
+          onSave: async (m) => { const perms = Object.fromEntries($$('[data-cap]', m.el).map((i) => [i.dataset.cap, i.checked])); await patch(`/team/${u.id}`, { perms }); load(); },
+        });
+      };
+    });
   };
   await load();
 };
 
-/* --- حالة الخدمة --- */
+/* --- التقارير --- */
+pages.reports = async (el) => {
+  let days = pages.reports.days || 30;
+  el.innerHTML = head('التقارير', { sub: 'أرقام حقيقية من محادثاتك وأوردراتك.', actions: `<select id="rd" aria-label="الفترة">${[7, 30, 90].map((d) => `<option value="${d}" ${d === days ? 'selected' : ''}>آخر ${d} يوم</option>`).join('')}</select>` }) + '<div id="rep"></div>';
+  const load = async () => {
+    const r = await get(`/reports?days=${days}`);
+    const kpi = (label, value, cls = '') => `<div class="kpi"><span>${label}</span><b class="${cls}">${value}</b></div>`;
+    const pts = r.series.map((s) => ({ value: s.revenue, label: String(new Date(s.day).getDate()), title: `${s.day}: ${fmt(s.revenue)}، أوردرات ${s.orders}`, today: s.day === new Date().toISOString().slice(0, 10) }));
+    $('#rep', el).innerHTML = `<div class="kpis" style="--cols:4;--cols-m:2">
+      ${kpi('الإيرادات', `${fmt(r.revenue)} جنيه`, 'money')} ${kpi('الاسترداد', `${fmt(r.refunds)} جنيه`)} ${kpi('صافي الإيراد', `${fmt(r.net)} جنيه`, 'money')} ${kpi('متوسط الأوردر', `${fmt(r.aov)} جنيه`)}
+      ${kpi('عدد الأوردرات', fmt(r.orders))} ${kpi('نسبة التحويل', `${r.conversion}%`)} ${kpi('محادثات', fmt(r.conversations))} ${kpi('أول رد (ثانية)', r.first_response_s == null ? '—' : fmt(r.first_response_s))}
+    </div>
+    <section class="card section"><div class="cardhead"><h2>الإيرادات يوم بيوم</h2></div>${columnChart(pts, `إيرادات آخر ${days} يوم`)}</section>
+    <div class="grid split">
+      <section class="card"><h2>أفضل المنتجات</h2><div class="list">${r.top_products.map((p) => `<div class="li"><span>${esc(p.name)}</span><span class="num"><b>${fmt(p.revenue)}</b> · ${p.qty} قطعة</span></div>`).join('') || empty('مفيش مبيعات في الفترة دي.')}</div></section>
+      <section class="card"><h2>أكثر الأسئلة اللي البوت ما عرفهاش</h2><div class="list">${r.top_questions.map((q) => `<div class="li"><span dir="auto">${esc(q.question)}</span><b class="num">${q.n}</b></div>`).join('') || empty('مفيش أسئلة معلّقة.')}</div></section>
+    </div>
+    <section class="card section"><h2>حالات الأوردرات</h2><div class="list">${Object.entries(r.by_status).map(([st, v]) => `<div class="li"><span>${esc(st)}</span><span class="num">${v.n} أوردر · ${fmt(v.total)}</span></div>`).join('') || empty('مفيش أوردرات.')}</div></section>`;
+    $('#rd', el).onchange = (e) => { days = pages.reports.days = Number(e.target.value); load(); };
+  };
+  await load();
+};
+
+/* --- الكوبونات والشرائح --- */
+pages.coupons = async (el) => {
+  const load = async () => {
+    const rows = await get('/coupons');
+    el.innerHTML = head('الكوبونات', { sub: 'أكواد خصم بحد استخدام وتاريخ انتهاء. البوت بيقبلها من العميل.', actions: '<button id="add">كوبون جديد</button>' })
+    + `<div class="tablebox">${rows.length ? `<div class="tablewrap"><table><thead><tr><th>الكود</th><th>القيمة</th><th class="end">أقل مبلغ</th><th class="end">الاستخدام</th><th>الانتهاء</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr><td><b><bdi dir="ltr">${esc(c.code)}</bdi></b></td><td>${c.type === 'fixed' ? `${fmt(c.value)} جنيه` : `${c.value}%`}</td><td class="end">${c.min_total ? fmt(c.min_total) : '—'}</td><td class="end">${c.uses}${c.max_uses ? ` / ${c.max_uses}` : ''}</td><td class="muted">${c.expires_at ? day(c.expires_at) : 'بدون'}</td><td>${c.active ? '<span class="tag ok">شغال</span>' : '<span class="tag">موقوف</span>'}</td><td><div class="actions"><button class="ghost small" data-e="${c.id}">تعديل</button><button class="danger small" data-rm="${c.id}">حذف</button></div></td></tr>`).join('')}</tbody></table></div>` : empty('مفيش كوبونات.')}</div>`;
+    $('#add', el).onclick = () => edit();
+    $$('[data-e]', el).forEach((b) => { b.onclick = () => edit(rows.find((c) => c.id == b.dataset.e)); });
+    $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (confirmBox('حذف الكوبون؟')) { await del(`/coupons/${b.dataset.rm}`); load(); } }; });
+  };
+  const edit = (c = { type: 'percent', active: 1 }) => modal(c.id ? `كوبون ${c.code}` : 'كوبون جديد', `<div class="fields two"><div><label>الكود</label><input id="c_c" dir="ltr" value="${esc(c.code || '')}"></div><div><label>النوع</label><select id="c_t"><option value="percent" ${c.type === 'percent' ? 'selected' : ''}>نسبة %</option><option value="fixed" ${c.type === 'fixed' ? 'selected' : ''}>مبلغ ثابت</option></select></div>
+    <div><label>القيمة</label><input id="c_v" type="number" value="${c.value ?? ''}"></div><div><label>أقل مبلغ للسلة</label><input id="c_m" type="number" value="${c.min_total || 0}"></div>
+    <div><label>أقصى عدد استخدام (0 = بلا حد)</label><input id="c_u" type="number" value="${c.max_uses || 0}"></div><div><label>ينتهي في</label><input id="c_x" type="date" value="${c.expires_at ? new Date(c.expires_at).toISOString().slice(0, 10) : ''}"></div></div>
+    <label class="chk"><input type="checkbox" id="c_a" ${c.active ? 'checked' : ''}> شغال</label>`, {
+    onSave: async (m) => {
+      const x = $('#c_x', m.el).value;
+      const body = { code: $('#c_c', m.el).value, type: $('#c_t', m.el).value, value: Number($('#c_v', m.el).value), min_total: Number($('#c_m', m.el).value), max_uses: Number($('#c_u', m.el).value), active: $('#c_a', m.el).checked, expires_at: x ? new Date(`${x}T23:59:59`).getTime() : 0 };
+      if (c.id) await put(`/coupons/${c.id}`, body); else await post('/coupons', body);
+      load();
+    },
+  });
+  await load();
+};
+
+/* --- الربط والتكامل --- */
+pages.integrations = async (el) => {
+  el.innerHTML = head('الربط والتكامل', { sub: 'API للعملاء، Webhook لنظامك، وأدوات ماسنجر.' })
+  + `<section class="card"><div class="cardhead"><h2>مفاتيح API</h2><button id="addkey">مفتاح جديد</button></div><div id="keys"></div><div class="hint" dir="ltr">GET /api/v1/products · /api/v1/orders · PATCH /api/v1/orders/:number — Authorization: Bearer &lt;key&gt;</div></section>
+  <section class="card section"><h2>أدوات ماسنجر</h2><p class="sub">القائمة الثابتة وأسئلة البداية والأزرار السريعة بتتظبط من هنا، وبعد الحفظ زامنها مع ميتا.</p><div id="mtools"></div><button class="ghost" id="msync">مزامنة مع ماسنجر</button><p class="hint" id="mout" role="status"></p></section>
+  <section class="card section"><h2>بياناتك وخصوصيتك</h2><p class="sub">تصدير كل البيانات JSON، أو حذف بيانات العملاء نهائيًا.</p><div class="actions"><a class="btn ghost" href="/api/export">تصدير البيانات</a><button class="danger" id="wipe">حذف بيانات العملاء</button></div><div class="hint">الحذف بيمسح المحادثات والرسائل والأوردرات وبيانات العملاء. الكتالوج والإعدادات بيفضلوا.</div></section>
+  <div id="hook"></div>`;
+  const loadKeys = async () => {
+    const rows = await get('/keys');
+    $('#keys', el).innerHTML = `<div class="list">${rows.map((k) => `<div class="li"><span><b>${esc(k.name || 'مفتاح')}</b> <bdi class="sub mono" dir="ltr">${esc(k.prefix)}…</bdi><div class="sub">آخر استخدام: ${k.last_used ? when(k.last_used) : '—'}</div></span>${k.revoked ? '<span class="tag">ملغي</span>' : `<button class="danger small" data-krm="${k.id}">إلغاء</button>`}</div>`).join('') || empty('مفيش مفاتيح.')}</div>`;
+    $$('[data-krm]', el).forEach((b) => { b.onclick = async () => { if (confirmBox('إلغاء المفتاح؟ أي نظام بيستخدمه هيقف.')) { await del(`/keys/${b.dataset.krm}`); loadKeys(); } }; });
+  };
+  $('#addkey', el).onclick = () => modal('مفتاح API جديد', '<label>الاسم (للتذكر)</label><input id="kn" placeholder="مثال: نظام المخزون">', { onSave: async (m) => { const k = await post('/keys', { name: $('#kn', m.el).value }); loadKeys(); modal('المفتاح الجديد', `<p>انسخه الآن، مش هيظهر تاني:</p><input readonly dir="ltr" value="${esc(k.key)}" onclick="this.select()">`); } });
+  $('#msync', el).onclick = async () => { try { const r = await post('/channels/messenger-profile'); $('#mout', el).textContent = `تم: ${r.synced.join('، ')}`; } catch (e) { $('#mout', el).textContent = `ما اتعملش: ${e.message}`; } };
+  $('#wipe', el).onclick = () => modal('حذف بيانات العملاء', '<p>ده نهائي. اكتب <b>DELETE</b> وكلمة سرك.</p><label>التأكيد</label><input id="wc" dir="ltr"><label>كلمة السر</label><input id="wp" type="password">', { saveText: 'حذف نهائي', onSave: async (m) => { await post('/wipe-data', { confirm: $('#wc', m.el).value, password: $('#wp', m.el).value }); toast('اتمسحت بيانات العملاء'); } });
+  await loadKeys();
+  await settingsForm($('#mtools', el), ['messenger_tools'], { flat: true });
+  await settingsForm($('#hook', el), ['notifications'], { flat: true });
+};
+
+/* --- الردود الجاهزة --- */
+pages.canned = async (el) => {
+  const load = async () => {
+    const rows = await get('/canned-replies');
+    el.innerHTML = head('الردود الجاهزة', { sub: 'رسايل جاهزة تدرجها في المحادثة بضغطة.', actions: '<button id="add">رد جديد</button>' })
+    + `<div class="tablebox">${rows.length ? `<div class="tablewrap"><table><thead><tr><th>العنوان</th><th>النص</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td><b>${esc(r.title)}</b>${r.shortcut ? `<div class="sub" dir="ltr">/${esc(r.shortcut)}</div>` : ''}</td><td class="full" dir="auto">${esc(r.text)}</td><td><div class="actions"><button class="ghost small" data-e="${r.id}">تعديل</button><button class="danger small" data-rm="${r.id}">حذف</button></div></td></tr>`).join('')}</tbody></table></div>` : empty('مفيش ردود جاهزة.')}</div>`;
+    $('#add', el).onclick = () => edit();
+    $$('[data-e]', el).forEach((b) => { b.onclick = () => edit(rows.find((r) => r.id == b.dataset.e)); });
+    $$('[data-rm]', el).forEach((b) => { b.onclick = async () => { if (confirmBox('حذف الرد؟')) { await del(`/canned-replies/${b.dataset.rm}`); load(); } }; });
+  };
+  const edit = (r = {}) => modal(r.id ? 'تعديل رد' : 'رد جديد', `<label>العنوان</label><input id="r_t" value="${esc(r.title || '')}"><label>اختصار (اختياري)</label><input id="r_s" dir="ltr" value="${esc(r.shortcut || '')}" placeholder="welcome"><label>النص</label><textarea id="r_x">${esc(r.text || '')}</textarea>`, {
+    onSave: async (m) => { const body = { title: $('#r_t', m.el).value, shortcut: $('#r_s', m.el).value, text: $('#r_x', m.el).value }; if (r.id) await put(`/canned-replies/${r.id}`, body); else await post('/canned-replies', body); load(); },
+  });
+  await load();
+};
+
 pages.health = async (el) => {
   const h = await get('/health');
   const on = h.bot_enabled && h.status === 'active';
@@ -728,10 +861,10 @@ pages.health = async (el) => {
 /* ---------------- الإطار + التوجيه ---------------- */
 let ME = null;
 const NAV_OWNER = [
-  ['', [['home', 'نظرة عامة'], ['orders', 'الأوردرات', 'ordersBadge'], ['chats', 'المحادثات', 'chatsBadge'], ['campaigns', 'إعادة المراسلة']]],
-  ['الكتالوج', [['products', 'المنتجات'], ['categories', 'الأقسام'], ['import', 'استيراد من شيت'], ['shipping', 'الشحن']]],
-  ['البوت', [['sim', 'تجربة البوت'], ['persona', 'الشخصية والتعليمات'], ['behavior', 'سلوك البوت'], ['discounts', 'الخصومات والأوضاع'], ['knowledge', 'قاعدة المعرفة', 'qBadge']]],
-  ['الحساب', [['channels', 'القنوات'], ['settings', 'إعدادات عامة'], ['team', 'فريق العمل'], ['billing', 'الاشتراك'], ['health', 'حالة الخدمة']]],
+  ['', [['home', 'نظرة عامة'], ['orders', 'الأوردرات', 'ordersBadge'], ['chats', 'المحادثات', 'chatsBadge'], ['campaigns', 'إعادة المراسلة'], ['reports', 'التقارير']]],
+  ['الكتالوج', [['products', 'المنتجات'], ['categories', 'الأقسام'], ['import', 'استيراد من شيت'], ['shipping', 'الشحن'], ['coupons', 'الكوبونات']]],
+  ['البوت', [['sim', 'تجربة البوت'], ['persona', 'الشخصية والتعليمات'], ['behavior', 'سلوك البوت'], ['discounts', 'الخصومات والأوضاع'], ['canned', 'ردود جاهزة'], ['knowledge', 'قاعدة المعرفة', 'qBadge']]],
+  ['الحساب', [['channels', 'القنوات'], ['integrations', 'الربط والتكامل'], ['settings', 'إعدادات عامة'], ['team', 'فريق العمل'], ['billing', 'الاشتراك'], ['health', 'حالة الخدمة']]],
 ];
 const NAV_STAFF = [['', [['home', 'نظرة عامة'], ['orders', 'الأوردرات', 'ordersBadge'], ['chats', 'المحادثات', 'chatsBadge'], ['knowledge', 'أسئلة البوت', 'qBadge'], ['sim', 'تجربة البوت']]]];
 const allowed = () => new Set((ME.role === 'owner' ? NAV_OWNER : NAV_STAFF).flatMap(([, items]) => items.map((i) => i[0])).concat(['account']));
@@ -780,15 +913,38 @@ function startEvents() {
     if (ev.type === 'order') { toast(`أوردر جديد ${ev.data.number}`); beep(); window.onOrderEvent?.(); refreshBadges(); }
     else if (ev.type === 'order_updated') window.onOrderEvent?.();
     else if (ev.type === 'alert') { toast(`عميل محتاج تدخلك: ${String(ev.data.question || '').slice(0, 60)}`); beep(); refreshBadges(); }
+    else if (ev.type === 'notification') { toast(ev.data.title); window.__bellRefresh?.(); }
+    else if (ev.type === 'conversation_updated') { window.onMsgEvent?.({ data: ev.data }); }
     else if (ev.type === 'message' || ev.type === 'message_status' || ev.type === 'conversation') { window.onMsgEvent?.(ev); if (ev.type === 'message') refreshBadges(); }
   };
 }
 
 async function renderShell() {
   ME = await get('/me');
-  $('#app').innerHTML = shellHtml(); $('#banners').innerHTML = banners(); bindShell();
+  $('#app').innerHTML = shellHtml(); $('#banners').innerHTML = banners(); bindShell(); initBell();
   $('#stopimp')?.addEventListener('click', async () => { const r = await post('/auth/stop-impersonating'); location.href = r.home; });
   startEvents(); refreshBadges(); route();
+}
+
+/* جرس الإشعارات الداخلية (بديل الاعتماد على تليجرام لوحده) */
+let bellTimer;
+async function initBell() {
+  const bar = $('.topbar'); if (!bar) return;
+  bar.insertAdjacentHTML('beforeend', '<button type="button" class="ghost bell" id="bell" aria-label="الإشعارات">🔔<span class="badge" id="belln" hidden></span></button>');
+  const refresh = async () => {
+    try {
+      const d = await get('/notifications'); const n = $('#belln'); if (!n) return;
+      n.textContent = d.unread > 9 ? '9+' : String(d.unread); n.hidden = !d.unread;
+    } catch { /* */ }
+  };
+  window.__bellRefresh = refresh;
+  $('#bell').onclick = async () => {
+    const d = await get('/notifications');
+    modal('الإشعارات', `<div class="list">${d.rows.map((x) => `<div class="li"><div class="grow"><b>${esc(x.title)}</b><div class="sub" dir="auto">${esc(x.body || '')}</div></div><span class="sub num">${when(x.created_at)}</span></div>`).join('') || '<div class="empty">مفيش إشعارات.</div>'}</div><div class="modal__foot"><button type="button" id="rdall">تحديد الكل كمقروء</button></div>`);
+    $('#rdall').onclick = async () => { await post('/notifications/read-all'); $('.modal')?.remove(); refresh(); };
+    await post('/notifications/read-all').catch(() => {}); refresh();
+  };
+  await refresh(); clearInterval(bellTimer); bellTimer = setInterval(refresh, 60000);
 }
 
 function renderAuth(mode = 'login') {

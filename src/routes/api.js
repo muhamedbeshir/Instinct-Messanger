@@ -14,16 +14,25 @@ import { listCategories, getProduct, saveProduct, invalidateProducts } from '../
 import { parseBuffer, loadSource, autoMapping, syncSource } from '../importer.js';
 import { listConversations, getConversation, saveConversation, listMessages, addMessage, findOrCreateConversation, botIsPausedFor, deleteConversation } from '../conversations.js';
 import { enqueueReply, queueStats, enqueue } from '../queue.js';
-import { listOrders, getOrder, updateOrder, ordersToCsv, ordersToXlsx } from '../orders.js';
+import { listOrders, getOrder, updateOrder, refundOrder, listRefunds, ordersToCsv, ordersToXlsx } from '../orders.js';
 import { learn, addKnowledge } from '../knowledge.js';
 import { deliver } from '../channels/index.js';
 import { audience, createCampaign, listCampaigns, MAX_TEXT } from '../campaigns.js';
 import { testChannel } from '../channels/meta.js';
+import { syncMessengerProfile } from '../channels/meta.js';
 import * as connect from '../channels/connect.js';
 import { buildSystem } from '../ai/prompt.js';
 import { providerName } from '../ai/agent.js';
 import { mimeFromName } from '../images.js';
 import { DEFAULT_SETTINGS } from '../defaults.js';
+import { notify, listNotifications, markRead } from '../notifications.js';
+import { listCoupons, saveCoupon, deleteCoupon, findCoupon as findCouponPublic } from '../coupons.js';
+import { listSegments, saveSegment, deleteSegment } from '../segments.js';
+import { reportSummary } from '../reports.js';
+import { createShipment } from '../shipping_companies.js';
+import { orderInvoiceHtml } from '../invoices.js';
+import { exportTenantData, wipeCustomerData, wipeAllTenantData } from '../tenant_data.js';
+import { createApiKey, listApiKeys, revokeApiKey } from '../public_api.js';
 
 export const api = express.Router();
 
@@ -213,7 +222,59 @@ api.post('/shipping/bulk', (req, res) => {
 });
 
 /* ---------------- المحادثات ---------------- */
-api.get('/conversations', (req, res) => res.json(listConversations({ filter: req.query.filter })));
+api.get('/conversations', (req, res) => res.json(listConversations({ filter: req.query.filter, assigned: req.query.assigned })));
+// إسناد المحادثة لموظف (المالك لأي حد، الموظف لنفسه/إلغاء)
+api.post('/conversations/:id/assign', (req, res) => {
+  const c = getConversation(req.params.id);
+  if (!c) return res.status(404).json({ error: 'مش موجودة' });
+  let uid = req.body?.user_id ? Number(req.body.user_id) : null;
+  if (req.auth.role === 'staff') {
+    if (uid && uid !== req.auth.user.id) return res.status(403).json({ error: 'تقدر تسند المحادثة لنفسك بس' });
+  } else if (uid) {
+    const u = pq.get('SELECT id FROM users WHERE id=? AND tenant_id=? AND active=1', uid, req.tenant.id);
+    if (!u) return res.status(400).json({ error: 'الموظف مش موجود' });
+  }
+  saveConversation(c.id, { assigned_to: uid, assigned_at: uid ? now() : 0 });
+  if (uid) notify({ userId: uid, kind: 'assign', title: `اتسندتلك محادثة ${c.display_name || c.external_id}`, link: `/app/#/chats/${c.id}` });
+  emit('conversation_updated', { id: c.id, assigned_to: uid });
+  res.json({ ok: true, assigned_to: uid });
+});
+api.get('/labels', (req, res) => res.json(q.all('SELECT * FROM labels ORDER BY name')));
+api.post('/labels', (req, res) => {
+  try { const name = String(req.body?.name || '').trim(); if (!name) throw new Error('اكتب اسم التاج'); const r = q.run('INSERT INTO labels(name,color,created_at) VALUES(?,?,?)', name, String(req.body?.color || '#5b6b8c'), now()); res.json(q.get('SELECT * FROM labels WHERE id=?', r.lastInsertRowid)); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.delete('/labels/:id', (req, res) => { q.run('DELETE FROM labels WHERE id=?', req.params.id); res.json({ ok: true }); });
+api.post('/conversations/:id/labels', (req, res) => {
+  const c = getConversation(req.params.id);
+  if (!c) return res.status(404).json({ error: 'مش موجودة' });
+  const ids = (Array.isArray(req.body?.label_ids) ? req.body.label_ids : []).map(Number).filter(Boolean);
+  q.run('DELETE FROM conversation_labels WHERE conversation_id=?', c.id);
+  for (const id of ids) q.run('INSERT OR IGNORE INTO conversation_labels(conversation_id,label_id) VALUES(?,?)', c.id, id);
+  const labels = q.all('SELECT l.* FROM labels l JOIN conversation_labels cl ON cl.label_id=l.id WHERE cl.conversation_id=?', c.id);
+  saveConversation(c.id, { labels: labels.map((l) => l.id) });
+  emit('conversation_updated', { id: c.id, labels: labels.map((l) => l.id) });
+  res.json({ ok: true, labels });
+});
+api.get('/canned-replies', (req, res) => res.json(q.all('SELECT * FROM canned_replies ORDER BY id DESC')));
+api.post('/canned-replies', (req, res) => {
+  const title = String(req.body?.title || '').trim(); const text = String(req.body?.text || '').trim();
+  if (!title || !text) return res.status(400).json({ error: 'العنوان والنص مطلوبين' });
+  const r = q.run('INSERT INTO canned_replies(title,shortcut,text,created_at) VALUES(?,?,?,?)', title, String(req.body?.shortcut || '').trim(), text, now());
+  res.json(q.get('SELECT * FROM canned_replies WHERE id=?', r.lastInsertRowid));
+});
+api.put('/canned-replies/:id', (req, res) => {
+  q.run('UPDATE canned_replies SET title=?,shortcut=?,text=? WHERE id=?', String(req.body?.title || ''), String(req.body?.shortcut || ''), String(req.body?.text || ''), req.params.id);
+  res.json(q.get('SELECT * FROM canned_replies WHERE id=?', req.params.id));
+});
+api.delete('/canned-replies/:id', (req, res) => { q.run('DELETE FROM canned_replies WHERE id=?', req.params.id); res.json({ ok: true }); });
+
+/* ---------------- الإشعارات ---------------- */
+api.get('/notifications', (req, res) => res.json(listNotifications(req.auth.user.id)));
+api.post('/notifications/:id/read', (req, res) => { markRead(req.auth.user.id, Number(req.params.id)); res.json({ ok: true }); });
+api.post('/notifications/read-all', (req, res) => { markRead(req.auth.user.id); res.json({ ok: true }); });
+
+/* ---------------- التقارير ---------------- */
+api.get('/reports', (req, res) => res.json(reportSummary({ days: req.query.days })));
 api.get('/conversations/:id', (req, res) => {
   const c = getConversation(req.params.id);
   if (!c) return res.status(404).json({ error: 'مش موجودة' });
@@ -252,11 +313,46 @@ api.delete('/conversations/:id', (req, res) => { deleteConversation(Number(req.p
 /* ---------------- إعادة المراسلة (للمالك: بتبعت لعملاء كتير مرة واحدة) ---------------- */
 const ownerOnly = (req, res, next) => (req.auth.role === 'owner' ? next() : res.status(403).json({ error: 'الصلاحية دي للمالك فقط' }));
 api.get('/campaigns', ownerOnly, (req, res) => res.json({
-  audience: audience(), audience_no_orders: audience({ onlyNoOrders: true }), max_text: MAX_TEXT, campaigns: listCampaigns(),
+  audience: audience({ segmentId: req.query.segment_id }), audience_no_orders: audience({ onlyNoOrders: true, segmentId: req.query.segment_id }), max_text: MAX_TEXT, campaigns: listCampaigns(), segments: listSegments(),
 }));
 api.post('/campaigns', ownerOnly, (req, res) => {
-  try { res.json(createCampaign({ text: req.body?.text, onlyNoOrders: req.body?.only_no_orders === true })); } catch (e) { res.status(400).json({ error: e.message }); }
+  try { res.json(createCampaign({ text: req.body?.text, onlyNoOrders: req.body?.only_no_orders === true, segmentId: req.body?.segment_id })); } catch (e) { res.status(400).json({ error: e.message }); }
 });
+
+/* ---------------- الشرائح ---------------- */
+api.get('/segments', ownerOnly, (req, res) => res.json(listSegments()));
+api.post('/segments', ownerOnly, (req, res) => { try { res.json(saveSegment(req.body || {})); } catch (e) { res.status(400).json({ error: e.message }); } });
+api.put('/segments/:id', ownerOnly, (req, res) => { try { res.json(saveSegment(req.body || {}, Number(req.params.id))); } catch (e) { res.status(400).json({ error: e.message }); } });
+api.delete('/segments/:id', ownerOnly, (req, res) => { deleteSegment(Number(req.params.id)); res.json({ ok: true }); });
+
+/* ---------------- الكوبونات ---------------- */
+api.get('/coupons', ownerOnly, (req, res) => res.json(listCoupons()));
+api.post('/coupons', ownerOnly, (req, res) => { try { res.json(saveCoupon(req.body || {})); } catch (e) { res.status(400).json({ error: e.message }); } });
+api.put('/coupons/:id', ownerOnly, (req, res) => { try { res.json(saveCoupon(req.body || {}, Number(req.params.id))); } catch (e) { res.status(400).json({ error: e.message }); } });
+api.delete('/coupons/:id', ownerOnly, (req, res) => { deleteCoupon(Number(req.params.id)); res.json({ ok: true }); });
+api.post('/coupons/validate', (req, res) => {
+  const c = findCouponPublic(String(req.body?.code || ''));
+  if (!c) return res.status(400).json({ error: 'الكوبون مش صالح' });
+  res.json({ ok: true, code: c.code, type: c.type, value: c.value, min_total: c.min_total });
+});
+
+/* ---------------- التصدير والخصوصية ---------------- */
+api.get('/export', ownerOnly, (req, res) => {
+  res.attachment(`store-${req.tenant.slug}-${new Date().toISOString().slice(0, 10)}.json`).type('application/json');
+  res.send(JSON.stringify(exportTenantData(), null, 2));
+});
+api.post('/wipe-data', ownerOnly, async (req, res) => {
+  if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'اكتب DELETE للتأكيد' });
+  const u = auth.login(req.auth.user.email, req.body?.password || '');
+  if (!u) return res.status(401).json({ error: 'الباسورد غلط' });
+  req.body?.all ? wipeAllTenantData() : wipeCustomerData();
+  res.json({ ok: true });
+});
+
+/* ---------------- مفاتيح API للعملاء ---------------- */
+api.get('/keys', ownerOnly, (req, res) => res.json(listApiKeys(req.tenant.id)));
+api.post('/keys', ownerOnly, (req, res) => { const k = createApiKey(req.tenant.id, req.body?.name); res.json(k); });
+api.delete('/keys/:id', ownerOnly, (req, res) => { revokeApiKey(req.tenant.id, Number(req.params.id)); res.json({ ok: true }); });
 
 /* ---------------- تجربة البوت (المحاكي) ---------------- */
 api.post('/sim/message', (req, res) => {
@@ -298,6 +394,28 @@ api.get('/orders/export.xlsx', async (req, res) => { res.attachment('orders.xlsx
 api.get('/orders/:id', (req, res) => { const o = getOrder(req.params.id); o ? res.json(o) : res.status(404).json({ error: 'مش موجود' }); });
 api.patch('/orders/:id', (req, res) => { const o = updateOrder(Number(req.params.id), req.body || {}); o ? res.json(o) : res.status(404).json({ error: 'مش موجود' }); });
 api.post('/orders/:id/resend', (req, res) => { enqueue({ kind: 'order_export', payload: { order_id: Number(req.params.id) } }); res.json({ ok: true }); });
+api.get('/orders/:id/refunds', (req, res) => res.json(listRefunds(Number(req.params.id))));
+api.post('/orders/:id/refund', (req, res) => {
+  try {
+    const o = refundOrder(Number(req.params.id), { amount: req.body?.amount, reason: req.body?.reason, restock: req.body?.restock === true, actor: req.auth.user.email });
+    o ? res.json(o) : res.status(404).json({ error: 'الأوردر مش موجود' });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.post('/orders/:id/ship', async (req, res) => {
+  try {
+    const o = getOrder(Number(req.params.id));
+    if (!o) return res.status(404).json({ error: 'الأوردر مش موجود' });
+    if (!o.address || !o.phone) return res.status(400).json({ error: 'الأوردر ناقص عنوان أو تليفون' });
+    const s = await createShipment(o, { provider: req.body?.provider });
+    const next = updateOrder(o.id, { tracking_number: s.tracking_number, shipping_company: s.provider, status: 'تم الشحن' });
+    res.json({ order: next, tracking_url: s.tracking_url });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+api.get('/orders/:id/invoice', (req, res) => {
+  const o = getOrder(Number(req.params.id));
+  if (!o) return res.status(404).json({ error: 'الأوردر مش موجود' });
+  res.type('text/html; charset=utf-8').send(orderInvoiceHtml(o));
+});
 
 /* ---------------- الأسئلة اللي ما اتجاوبتش ---------------- */
 api.get('/unanswered', (req, res) => res.json(q.all(`SELECT u.*, c.display_name, c.channel, c.external_id FROM unanswered u LEFT JOIN conversations c ON c.id=u.conversation_id WHERE u.status=? ORDER BY u.id DESC LIMIT 200`, req.query.status || 'open')));
@@ -363,6 +481,9 @@ api.post('/connect/whatsapp/register', wrap((req) => connect.registerWhatsapp(re
 api.post('/connect/disconnect', wrap((req) => { connect.disconnect(String(req.body?.channel || '')); return { ok: true }; }));
 
 api.post('/channels/:name/test', async (req, res) => res.json(await testChannel(req.params.name)));
+api.post('/channels/messenger-profile', async (req, res) => {
+  try { res.json(await syncMessengerProfile()); } catch (e) { res.status(400).json({ error: e.message }); }
+});
 
 /* ---------------- أحداث لحظية (SSE) ---------------- */
 api.get('/events', (req, res) => {
