@@ -4,3 +4,6 @@ data/
 *.log
 .DS_Store
 .taste-skill/
+
+.playwright-mcp/
+export-all/
