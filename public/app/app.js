@@ -114,7 +114,7 @@ const GROUPS = {
     T('channels.app_secret', 'Meta App Secret (للتحقق من الرسائل)', 'secret'),
     T('channels.messenger.enabled', 'تفعيل ماسنجر', 'bool'), T('channels.messenger.page_access_token', 'Page Access Token', 'secret'),
     T('channels.instagram.enabled', 'تفعيل إنستجرام', 'bool'), T('channels.instagram.access_token', 'Instagram Access Token (سيبه فاضي لو بنفس توكن الصفحة)', 'secret'),
-    T('channels.whatsapp.enabled', 'تفعيل واتساب', 'bool'), T('channels.whatsapp.phone_number_id', 'WhatsApp Phone Number ID', 'text', { dir: 'ltr' }), T('channels.whatsapp.access_token', 'WhatsApp Access Token', 'secret'),
+    T('channels.whatsapp.enabled', 'تفعيل واتساب', 'bool'), T('channels.whatsapp.phone_number_id', 'WhatsApp Phone Number ID', 'text', { dir: 'ltr' }), T('channels.whatsapp.waba_id', 'WhatsApp Business Account ID (WABA) — مطلوب للقوالب', 'text', { dir: 'ltr' }), T('channels.whatsapp.access_token', 'WhatsApp Access Token', 'secret'),
     T('channels.graph_version', 'إصدار Graph API', 'text', { dir: 'ltr' })] },
   messenger_tools: { title: 'أدوات ماسنجر (القائمة والأسئلة السريعة)', hint: 'بعد الحفظ دوس "مزامنة مع ماسنجر" في نفس الصفحة عشان تتفعّل على الصفحة.', fields: [
     T('channels.menu.enabled', 'القائمة الثابتة في ماسنجر', 'bool'), T('channels.menu.items', 'عناصر القائمة (٣ كحد أقصى)', 'rows', { cols: [{ k: 'title', label: 'العنوان' }, { k: 'payload', label: 'المعرّف' }] }),
