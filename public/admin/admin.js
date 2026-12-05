@@ -164,7 +164,11 @@ pages.settings = async (el) => {
       const { models } = await post('/admin/ai/models', { provider, api_key: $(`#a_k_${provider}`, el).value });
       if (aiOf($('#a_p', el).value) !== provider) return; // المشغّل اتغيّر أثناء التحميل
       const cur = $('#a_m', el).value; const list = $('#a_ml', el);
-      list.innerHTML = `<option value="">اختار موديل (${models.length})</option>${models.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name)} — ${esc(m.id)}${m.free ? ' (مجاني)' : ''}</option>`).join('')}`;
+      const opts = (arr) => arr.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name)} — ${esc(m.id)}${m.free ? ' (مجاني)' : ''}</option>`).join('');
+      const free = models.filter((m) => m.free); const paid = models.filter((m) => !m.free);
+      list.innerHTML = `<option value="">اختار موديل (${models.length}${free.length ? `، فيهم ${free.length} مجاني` : ''})</option>`
+        + (free.length ? `<optgroup label="مجاني">${opts(free)}</optgroup>` : '')
+        + (paid.length ? `<optgroup label="مدفوع">${opts(paid)}</optgroup>` : '');
       list.hidden = false;
     } finally { btn.disabled = false; }
   };
